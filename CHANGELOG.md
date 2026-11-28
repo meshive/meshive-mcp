@@ -28,6 +28,10 @@ action emails, the same as requests made with an API key.
 
 Tool names and arguments are unchanged.
 
+A serving replica that is still being set up without a pod shows its stage in the console's words in `servings`
+(for example "Booting instance & pulling image" instead of `allocated`), and `logs` says which stage such a replica
+is in when it has no log to read yet.
+
 ## v1.11.0
 
 Assets can be renamed, retyped and deleted, whole or file by file, and the assets tool shows more of what an asset
