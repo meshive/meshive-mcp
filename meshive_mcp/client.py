@@ -28,7 +28,17 @@ def _new_client(key: str, label: str) -> AsyncMeshive:
     # request, which would override anything put on the httpx client's default headers — so the API would see
     # the bare SDK instead of this server.
     return AsyncMeshive(key, base_url=settings.base_url, timeout=settings.request_timeout, max_retries=1,
-                        headers={CLIENT_HEADER: label, "User-Agent": user_agent()})
+                        headers=_identity(label))
+
+
+def _delegated_client(transport: Any, label: str) -> AsyncMeshive:
+    """Client for OAuth tokens: requests go through the delegating transport, which forwards these headers."""
+    return AsyncMeshive("delegated", base_url=settings.oauth_internal_url, timeout=settings.request_timeout,
+                        max_retries=0, transport=transport, headers=_identity(label))
+
+
+def _identity(label: str) -> dict[str, str]:
+    return {CLIENT_HEADER: label, "User-Agent": user_agent()}
 
 
 def user_agent() -> str:
@@ -52,8 +62,7 @@ async def meshive_client(ctx: Context[Any, Any]) -> AsyncIterator[AsyncMeshive]:
     if key.startswith("mshoa_"):
         async with oauth.private_http() as http:
             transport = oauth.DelegatedTransport(http, key, oauth.current_tool.get())
-            client = AsyncMeshive("delegated", base_url=settings.oauth_internal_url, timeout=settings.request_timeout,
-                                  max_retries=0, transport=transport, headers={CLIENT_HEADER: client_label(ctx)})
+            client = _delegated_client(transport, client_label(ctx))
             try:
                 yield client
             finally:
