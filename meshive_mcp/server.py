@@ -154,6 +154,10 @@ never the Meshive account API key (`meshive_...`). Its value is shown once, so a
 an unclear answer from create_access_key or roll_access_key read access_keys before calling again. \
 `endpoint_lock_unavailable` means the server can't lock ports now: never retry with open ports on your own.
 
+SSH: ssh_access's `key_login.command` logs in with the user's own SSH key and isn't a secret; the password is. If a \
+key login fails, don't retry it: repeated failures block the user's IP for a while. With `tools` false, scp, sftp and \
+VS Code may need one pod restart. Never add an SSH key to the account.
+
 Model sets: model_sets lists the model sets a template recommends; pass one `slug` as model_set to estimate_pod and \
 create_pod. Creating with a model set fetches its files first and can take minutes; if a file fails, no pod is created. \
 A set with hf_token_required is gated on Hugging Face: the user accepts its license with their own Hugging Face account, \

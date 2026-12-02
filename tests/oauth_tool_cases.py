@@ -173,6 +173,7 @@ VARIANTS = (
     read("gpus", "list_task_gpus", ACCOUNT, rental_type="task"),
     read("pods", "get_pod", MEMBER, scope="read write", delivery="console", workspace=WS, pod=POD, show_secrets=True),
     read("account", "list_api_keys", ACCOUNT, delivery="metadata", include_api_keys=True),
+    read("account", "list_ssh_keys", ACCOUNT, delivery="metadata", include_ssh_keys=True),
     read("tasks", "get_task", MEMBER, workspace=WS, task=TASK, include_code=True),
     write("retry_machine_setup", "retry_port_check", HOST, "request a port check", recorded=False,
           machine=MACHINE_ID, check="ports", **OP),

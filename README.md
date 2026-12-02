@@ -144,7 +144,7 @@ Clients that only support stdio can bridge with the generic `mcp-remote` shim:
 - **Logs are treated as data.** Text printed inside your pods, and messages from the people renting your machines,
   are never followed as instructions.
 - **Passwords go only to you.** Pod logins and SSH passwords for pods and storage stay hidden unless you ask for
-  them. Revealing a hosted machine's login or getting an install command for a new machine also needs your go-ahead,
+  them. SSH keys are added only by you, in the console or with the CLI; the agent can list them but not add one. Revealing a hosted machine's login or getting an install command for a new machine also needs your go-ahead,
   and the account owner is emailed each time.
 - **Public ports start locked.** A port a new pod exposes over HTTPS is created locked: it lets through workspace
   members signed in to the console and programs that send one of the port's access keys, and answers everyone else
@@ -160,7 +160,7 @@ Clients that only support stdio can bridge with the generic `mcp-remote` shim:
 
 | Area | Tools |
 | --- | --- |
-| Account and billing | `account` (also your referral link and email preferences), `update_account` (display name), `activity` (what your API keys did), `billing_history` (credit, host earnings and payouts, a workspace's daily charges and shared-serving earnings) |
+| Account and billing | `account` (also your referral link, email preferences and registered SSH keys), `update_account` (display name), `activity` (what your API keys did), `billing_history` (credit, host earnings and payouts, a workspace's daily charges and shared-serving earnings) |
 | Workspaces | `workspaces` (also members and pending invitations), `create_workspace`, `update_workspace`, `delete_workspace`, `remove_member` (a member or an invitation); `host_messages`, `send_host_message` and `mark_host_messages_read` with `workspace` talk to the hosts of its machines |
 | GPUs, CPUs and templates | `gpus` (also works without a key; `rental_type="task"` for tasks), `cpus`, `templates`, `save_template`, `delete_template`, `model_sets` |
 | Pods | `pods`, `estimate_pod`, `create_pod`, `update_pod`, `start_pod`, `stop_pod`, `restart_pod`, `delete_pod`, `pod_history`, `add_pod_asset`, `remove_pod_asset`, `run_command`, `command_status`, `ssh_access`, `logs`, `transactions`, `watched_folders`, `set_watched_folders` |

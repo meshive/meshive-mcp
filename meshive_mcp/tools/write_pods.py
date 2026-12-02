@@ -8,6 +8,7 @@ whether the user agreed.
 from __future__ import annotations
 
 import math
+import re
 from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer
@@ -97,6 +98,65 @@ _LockNewPublicPorts = Annotated[bool, Field(description=(
     "\"locked\": false on a port's item in `ports` or `template_ports` decides for that port alone, with the same "
     "rule. A port that is exposed already keeps its lock either way."))]
 _Command = Annotated[str | None, Field(description="Overrides the start command (at most 32,000 characters).")]
+
+# SSH key login. The server also sends ready-made command and config strings for its console; this server builds the
+# command itself from the structured fields, after checking each of them, so a malformed value can't turn into extra
+# ssh options or config lines on the user's computer.
+_SSH_HOST = re.compile(r"(?=.{1,253}\Z)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+                       r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+")
+_SSH_HANDLE = re.compile(r"p-[0-9a-f]{16}")
+_SSH_ALIAS = re.compile(r"meshive-[A-Za-z0-9._-]{1,64}")
+_KEY_RETRY = ("If the key is refused, don't try it again and again: repeated failed logins block the user's IP for "
+              "a few minutes. Use the password instead.")
+_KEY_TOOLS = (" `tools` is false: scp, sftp and VS Code may not work in this pod until it is restarted once; a shell "
+              "and remote commands work.")
+_KEY_NONE = ("The user has no SSH key on their account. They can add one in the console under Credentials or with "
+             "the Meshive CLI; never add a key for them. `account` with include_ssh_keys=true lists their keys. "
+             "Until then, use the password.")
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+async def _key_login(client: Any, pod: str, ws: str) -> dict[str, Any] | None:
+    """How the user can log in to the pod with their own SSH key, or None when this SDK or server doesn't say, the
+    read fails, or the answer doesn't have the expected shape."""
+    read = getattr(client, "get_ssh_connection", None)
+    if read is None:
+        return None
+    try:
+        conn = await call(read, pod, ws)
+    except Exception:  # noqa: BLE001 — the password is already issued; any failure here only drops key_login
+        return None
+    raw = conn if isinstance(conn, dict) else getattr(conn, "raw", None)
+    if not isinstance(raw, dict):
+        return None
+    host, port, handle, alias = raw.get("host"), raw.get("port"), raw.get("handle"), raw.get("alias")
+    access = raw.get("keyAccess")
+    tools = raw.get("tools")
+    if (not isinstance(host, str) or not _SSH_HOST.fullmatch(host) or not _is_int(port) or not 0 < port < 65536
+            or (handle is not None and not (isinstance(handle, str) and _SSH_HANDLE.fullmatch(handle)))
+            or not isinstance(alias, str) or not _SSH_ALIAS.fullmatch(alias) or not isinstance(access, dict)
+            or not isinstance(access.get("enabled"), bool) or not isinstance(access.get("nodeReady"), bool)
+            or not _is_int(access.get("userKeyCount")) or access["userKeyCount"] < 0
+            or not (tools is None or isinstance(tools, bool))):
+        return None
+    enabled, node_ready, key_count = access["enabled"], access["nodeReady"], access["userKeyCount"]
+    ready = enabled and node_ready and key_count > 0 and handle is not None
+    if ready:
+        step = "The user can log in with their own SSH key: give them `command`. " + _KEY_RETRY
+        if tools is False:
+            step += _KEY_TOOLS
+    elif not enabled or handle is None:
+        step = "SSH key login isn't available for this pod; use the password."
+    elif not node_ready:
+        step = "This pod's machine can't take SSH keys yet; use the password."
+    else:
+        step = _KEY_NONE
+    return {"host": host, "port": port, "handle": handle, "alias": alias,
+            "key_access": {"enabled": enabled, "node_ready": node_ready, "user_key_count": key_count},
+            "tools": tools, "command": f"ssh -p {port} {handle}@{host}" if ready else None, "next_step": step}
 _Region = Annotated[str | None, Field(description="Accepted for compatibility and ignored.")]
 _MaxPricePerHour = Annotated[float | None, Field(description=(
     "Checked against the estimate (compute plus new local_volumes) before creating, and caps the final COMPUTE "
@@ -920,15 +980,19 @@ def register(server: MCPServer) -> None:
     })
     async def ssh_access(ctx: Context[Any, Any], pod: str, workspace: str | None = None) -> dict[str, Any]:
         """Get a one-time SSH login for a pod, only when the user asks to connect: the `command` to run and a `password` that expires in a few minutes (`expires_at`).
-        It needs a read & write key; each call issues a new password. Give both to the user and nothing else — never run the command yourself or put the password in files, commits or other tools."""
+        It needs a read & write key; each call issues a new password. Give both to the user and nothing else — never run the command yourself or put the password in files, commits or other tools.
+        `key_login` says whether the user can log in with their own SSH key instead: when `key_login.command` is set, give it to the user too; it isn't a secret. It is null when the server doesn't offer key login."""
         async with meshive_client(ctx) as client:
             ws = await resolve(client, workspace)
             if needs_input(ws):
                 return ws
             pod = await resolve_pod(client, ws, pod)
             access = await call(client.ssh_access, pod, ws)
+            # Read after the password, so that a failed or missing key-login read never costs the user their login.
+            key_login = await _key_login(client, pod, ws)
         # web_url carries the password in the URL — don't leave one more copy in the conversation history.
         return {"pod": pod, "workspace": ws, "command": access.command, "password": access.password,
                 "expires_at": access.expires_at.isoformat() if access.expires_at else None,
                 "note": ("This password opens a shell in the pod. Give it only to the user who asked; it expires in a few "
-                         "minutes and a new call issues a new one.")}
+                         "minutes and a new call issues a new one."),
+                "key_login": key_login}

@@ -16,6 +16,13 @@ A serving replica that is still being set up without a pod shows its stage in th
 (for example "Booting instance & pulling image" instead of `allocated`), and `logs` says which stage such a replica
 is in when it has no log to read yet.
 
+`ssh_access` also returns `key_login`: whether the user can log in to the pod with their own SSH key, and when they
+can, the `command` for it (not a secret), built from the server's host, port and login name after checking each of
+them. It still issues one password per call, as before, so the user has it if the key is refused; `key_login` is
+null on a server or SDK without key login. `account` with `include_ssh_keys` lists the account's registered SSH keys
+(name, type, fingerprint). No tool adds or removes SSH keys: the user does that in the console or with the CLI.
+Needs the `meshive` SDK release that adds `get_ssh_connection` and `list_ssh_keys`.
+
 ## v1.11.0
 
 Assets can be renamed, retyped and deleted, whole or file by file, and the assets tool shows more of what an asset
