@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer
@@ -61,9 +62,52 @@ async def _section(fn: Any) -> Any:
         raise
 
 
+def _referral_terms(referral: Any) -> tuple[str | None, int | None]:
+    """The reward rule's mode and months. SDKs before `Referral.mode` / `Referral.reward_months` existed keep them only
+    in the response itself (`raw`), so read them there too."""
+    raw = getattr(referral, "raw", None) or {}
+    mode = getattr(referral, "mode", None) or raw.get("mode")
+    months = getattr(referral, "reward_months", None)
+    if months is None:
+        months = raw.get("rewardMonths")
+    return (str(mode) if mode else None), _whole_months(months)
+
+
+def _whole_months(value: Any) -> int | None:
+    """A month count of 1 or more, else None (missing, not a number, a bool, or below 1)."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        months = int(value)
+    except (TypeError, ValueError):
+        return None
+    return months if months >= 1 else None
+
+
+def _percent_text(value: Any) -> str:
+    """5.0 → "5", 2.50 → "2.5": the percent as a person writes it."""
+    try:
+        text = format(Decimal(str(value)).normalize(), "f")
+    except (InvalidOperation, ValueError):
+        return str(value)
+    return text
+
+
 def _referral(referral: Any) -> dict[str, Any]:
     out = to_dict(referral)
-    if referral.reward_percent is not None and referral.reward_cap is not None:
+    mode, months = _referral_terms(referral)
+    if mode == "usage":
+        # Rewards follow what the referred person spends, for a fixed period after they sign up; there is no cap.
+        if referral.reward_percent is not None and months:
+            out["rule"] = (f"When someone signs up with this link, you get {_percent_text(referral.reward_percent)}% "
+                           f"of what they spend for {months} month{'' if months == 1 else 's'} after they sign up, "
+                           "as credit that doesn't expire. Only spending paid with money they topped up counts, a "
+                           "refunded payment takes its reward back, and referrals between accounts that belong to "
+                           "the same person don't earn rewards.")
+        else:
+            out["rule"] = None
+    elif mode in (None, "first_topup") and referral.reward_percent is not None and referral.reward_cap is not None:
+        # An older server sends no mode: the first-top-up rule. A mode this server doesn't know gets no sentence.
         out["rule"] = (f"When someone signs up with this link and makes their first top-up, you get "
                        f"{out['reward_percent']}% of it, up to {out['reward_cap_display']} per person, as credit "
                        "that doesn't expire.")

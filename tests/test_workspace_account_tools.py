@@ -2,6 +2,8 @@
 account's referral, email preferences and display name: pod_history, workspaces, remove_member, billing_history,
 account and update_account."""
 import json
+from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from meshive.exceptions import MeshiveAPIError, NotFoundError, PermissionDeniedError
@@ -10,6 +12,7 @@ from meshive.models import (AccountUpdated, EmailPreferences, Invite, Member, Me
                             WorkspaceDetail)
 
 from conftest import FakeMeshive
+from meshive_mcp.tools import account as account_tools
 
 pytestmark = pytest.mark.anyio
 
@@ -373,6 +376,52 @@ async def test_account_adds_referral_and_email_preferences(mcp_client, fake, wit
                                 "it, up to $50.00 per person, as credit that doesn't expire.")
     prefs = body["email_preferences"]
     assert prefs["product_updates"] is True and "can't change it" in prefs["change_in"] and "show_prompt" not in prefs
+
+
+async def test_account_referral_usage_rule(mcp_client, fake, with_key, account_fake):
+    account_fake["referral"] = {"referralCode": "ABC", "referralLink": "https://console.meshive.ai/signup?ref=ABC",
+                                "totalReferred": 1, "totalEarned": 0, "mode": "usage", "rewardPercent": 5.0,
+                                "rewardMonths": 9, "rewardCap": None}
+    body = _payload(await mcp_client.call_tool("account", {"include_referral": True}))
+    assert body["referral"]["rule"] == (
+        "When someone signs up with this link, you get 5% of what they spend for 9 months after they sign up, as "
+        "credit that doesn't expire. Only spending paid with money they topped up counts, a refunded payment takes "
+        "its reward back, and referrals between accounts that belong to the same person don't earn rewards.")
+
+
+async def test_account_referral_usage_rule_one_month_and_fractional_percent(mcp_client, fake, with_key, account_fake):
+    account_fake["referral"] = {"referralCode": "ABC", "referralLink": "https://console.meshive.ai/signup?ref=ABC",
+                                "mode": "usage", "rewardPercent": "2.50", "rewardMonths": 1, "rewardCap": None}
+    body = _payload(await mcp_client.call_tool("account", {"include_referral": True}))
+    assert body["referral"]["rule"].startswith(
+        "When someone signs up with this link, you get 2.5% of what they spend for 1 month after they sign up")
+
+
+async def test_account_referral_explicit_first_topup_and_unknown_mode(mcp_client, fake, with_key, account_fake):
+    account_fake["referral"] = {"referralCode": "ABC", "referralLink": "https://console.meshive.ai/signup?ref=ABC",
+                                "mode": "first_topup", "rewardPercent": "15", "rewardCap": "25"}
+    body = _payload(await mcp_client.call_tool("account", {"include_referral": True}))
+    assert body["referral"]["rule"] == ("When someone signs up with this link and makes their first top-up, you get "
+                                        "15% of it, up to $25.00 per person, as credit that doesn't expire.")
+    account_fake["referral"] = {**account_fake["referral"], "mode": "something_new"}
+    body = _payload(await mcp_client.call_tool("account", {"include_referral": True}))
+    assert body["referral"]["rule"] is None
+
+
+async def test_referral_terms_read_from_raw_for_an_sdk_without_the_fields():
+    # An SDK release from before Referral.mode / reward_months: the values are only in the response (raw).
+    old = SimpleNamespace(raw={"mode": "usage", "rewardMonths": "9"}, reward_percent=Decimal("5"), reward_cap=None)
+    assert account_tools._referral_terms(old) == ("usage", 9)
+    for months in (True, 0, -3, "nine", None):
+        assert account_tools._referral_terms(SimpleNamespace(raw={"mode": "usage", "rewardMonths": months})) == \
+            ("usage", None)
+
+
+async def test_account_referral_usage_rule_without_months_is_null(mcp_client, fake, with_key, account_fake):
+    account_fake["referral"] = {"referralCode": "ABC", "referralLink": "https://console.meshive.ai/signup?ref=ABC",
+                                "mode": "usage", "rewardPercent": 5, "rewardCap": None}
+    body = _payload(await mcp_client.call_tool("account", {"include_referral": True}))
+    assert body["referral"]["rule"] is None
 
 
 async def test_account_sections_from_an_older_server_are_null(mcp_client, fake, with_key, account_fake):
