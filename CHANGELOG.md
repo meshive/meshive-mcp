@@ -3,6 +3,16 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
+## v1.11.1
+
+`account` with `include_referral` now describes the usage-based referral reward: a share of what each person you
+refer spends, for a set number of months, with the conditions that apply.
+
+Requests made over OAuth are now identified as coming from this server, so they show as MCP in API key history and in
+action emails, the same as requests made with an API key.
+
+Tool names and arguments are unchanged.
+
 ## v1.11.0
 
 Assets can be renamed, retyped and deleted, whole or file by file, and the assets tool shows more of what an asset
