@@ -100,6 +100,23 @@ _KEY_TOOLS = (" `tools` is false: scp, sftp and VS Code may not work in this pod
 _KEY_NONE = ("The user has no SSH key on their account. They can add one in the console under Credentials or with "
              "the Meshive CLI; never add a key for them. `account` with include_ssh_keys=true lists their keys. "
              "Until then, use the password.")
+# A pod in these states has no running container, so neither a password nor a key can log in: ssh_access issues no
+# password for it and says what has to happen first.
+_NO_LOGIN = {
+    "stopped": ("The pod is stopped, so no one can log in to it and no password was issued. Ask the user whether to "
+                "start it (start_pod; hourly billing resumes), then call ssh_access again once the pods tool shows it "
+                "`running`."),
+    "waiting": ("The pod is waiting for a machine (status `waiting`), so no one can log in to it yet and no password "
+                "was issued. Call ssh_access again once the pods tool shows it `running`."),
+}
+
+
+async def _pod_status(client: Any, pod: str, ws: str) -> str | None:
+    """The pod's status, or None when it can't be read; a failed read never costs the user their login."""
+    try:
+        return (await call(client.get_pod, pod, ws)).status
+    except Exception:  # noqa: BLE001 — fall back to issuing the password, as before this check existed
+        return None
 
 
 def _is_int(value: Any) -> bool:
@@ -914,12 +931,17 @@ def register(server: MCPServer) -> None:
     async def ssh_access(ctx: Context[Any, Any], pod: str, workspace: str | None = None) -> dict[str, Any]:
         """Get a one-time SSH login for a pod, only when the user asks to connect: the `command` to run and a `password` that expires in a few minutes (`expires_at`).
         It needs a read & write key; each call issues a new password. Give both to the user and nothing else — never run the command yourself or put the password in files, commits or other tools.
-        `key_login` says whether the user can log in with their own SSH key instead: when `key_login.command` is set, give it to the user too; it isn't a secret. It is null when the server doesn't offer key login."""
+        `key_login` says whether the user can log in with their own SSH key instead: when `key_login.command` is set, give it to the user too; it isn't a secret. It is null when the server doesn't offer key login.
+        A stopped or waiting pod can't be logged in to: no password is issued, `password` and `command` are null and `next_step` says what has to happen first."""
         async with meshive_client(ctx) as client:
             ws = await resolve(client, workspace)
             if needs_input(ws):
                 return ws
             pod = await resolve_pod(client, ws, pod)
+            status = await _pod_status(client, pod, ws)
+            if status in _NO_LOGIN:
+                return {"pod": pod, "workspace": ws, "status": status, "command": None, "password": None,
+                        "expires_at": None, "key_login": None, "next_step": _NO_LOGIN[status]}
             access = await call(client.ssh_access, pod, ws)
             # Read after the password, so that a failed or missing key-login read never costs the user their login.
             key_login = await _key_login(client, pod, ws)

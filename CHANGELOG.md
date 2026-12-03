@@ -20,6 +20,10 @@ null on a server or SDK without key login. `account` with `include_ssh_keys` lis
 (name, type, fingerprint). No tool adds or removes SSH keys: the user does that in the console or with the CLI.
 Needs the `meshive` SDK release that adds `get_ssh_connection` and `list_ssh_keys`.
 
+`ssh_access` issues no password for a stopped or waiting pod, which no login can reach: `password` and `command` are
+null and `next_step` says to start the pod first (stopped) or to wait until it runs (waiting). It used to issue one and
+say "use the password".
+
 ## v1.11.0
 
 Assets can be renamed, retyped and deleted, whole or file by file, and the assets tool shows more of what an asset
