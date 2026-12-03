@@ -11,6 +11,9 @@ pytestmark = pytest.mark.anyio
 
 HOST = "0123456789abcdef.machine.gpu-dev.meshive.ai"
 HANDLE = "p-0123456789abcdef"
+# GET /pods/{pod} through the real SDK client: a running pod, so ssh_access goes on to issue the password.
+_RUNNING_POD = {"podName": "0123456789abcdef-0", "namespaceName": "0123456789abcdef", "userAlias": "mine",
+                "status": "running", "rentalType": "demand"}
 
 
 def _payload(result):
@@ -151,6 +154,36 @@ async def test_a_failed_password_call_reads_nothing_more(mcp_client, fake, with_
     assert result.is_error and _names(fake) == ["ssh_access"]
 
 
+@pytest.mark.parametrize("status, step", [
+    ("stopped", "Ask the user whether to start it (start_pod"),
+    ("waiting", "waiting for a machine"),
+])
+async def test_a_pod_without_a_running_container_gets_no_password(mcp_client, fake, with_key, status, step):
+    def setup(inst):
+        inst.pod_fields = {"status": status}
+        async def get_ssh_connection(pod, ws):
+            inst._rec("get_ssh_connection", pod, ws)
+            return SimpleNamespace(raw=_connection(keyAccess={"enabled": False, "nodeReady": True, "userKeyCount": 2}))
+        inst.get_ssh_connection = get_ssh_connection
+    fake["setup"] = setup
+    result = await mcp_client.call_tool("ssh_access", {"pod": "pod-1"})
+    body = _payload(result)
+    assert not result.is_error and body["status"] == status
+    assert body["password"] is None and body["command"] is None and body["key_login"] is None
+    assert step in body["next_step"] and "no password was issued" in body["next_step"]
+    assert "use the password" not in result.content[0].text and "pw-123" not in result.content[0].text
+    # Nothing is issued or read for a pod no one can log in to.
+    assert _names(fake) == []
+
+
+async def test_a_failed_status_read_still_issues_the_password(mcp_client, fake, with_key):
+    def setup(inst):
+        inst.raise_on["get_pod"] = RuntimeError("boom")
+    fake["setup"] = setup
+    body = _payload(await mcp_client.call_tool("ssh_access", {"pod": "pod-1"}))
+    assert body["password"] == "pw-123"
+
+
 async def test_ssh_access_description_mentions_key_login(mcp_client):
     tool = next(t for t in (await mcp_client.list_tools()).tools if t.name == "ssh_access")
     assert "`key_login`" in tool.description and "isn't a secret" in tool.description
@@ -208,6 +241,8 @@ async def test_with_the_sdk_client_a_malformed_key_login_answer_keeps_the_passwo
 
     def api(request):
         seen.append(request.method)
+        if request.method == "GET" and request.url.path.endswith("/pods/0123456789abcdef-0"):
+            return httpx.Response(200, json=_RUNNING_POD)
         if request.method == "POST":
             return httpx.Response(200, json={"password": "pw-9", "sshUrl": "ssh -p 2222 gateway@" + HOST,
                                              "sshWebUrl": "https://x.example/?password=cHctOQ", "expiredAt": 1_900_000_000})
@@ -219,7 +254,7 @@ async def test_with_the_sdk_client_a_malformed_key_login_answer_keeps_the_passwo
         key, base_url="https://api.example.test", max_retries=0, transport=httpx.MockTransport(api)))
     result = await mcp_client.call_tool("ssh_access", {"pod": "0123456789abcdef-0", "workspace": "0123456789abcdef"})
     body = _payload(result)
-    assert seen == ["POST", "GET"] and not result.is_error
+    assert seen == ["GET", "POST", "GET"] and not result.is_error
     assert body["password"] == "pw-9" and body["key_login"] is None
 
 
@@ -239,6 +274,8 @@ async def test_with_the_sdk_client_the_password_is_issued_before_the_key_login_r
 
     def api(request):
         seen.append((request.method, request.url.path))
+        if request.method == "GET" and request.url.path.endswith("/pods/0123456789abcdef-0"):
+            return httpx.Response(200, json=_RUNNING_POD)
         if request.method == "POST" and request.url.path.endswith("/pods/0123456789abcdef-0/ssh"):
             return httpx.Response(200, json={"password": "pw-9", "sshUrl": "ssh -p 2222 gateway@" + HOST,
                                              "sshWebUrl": "https://x.example/?password=cHctOQ", "expiredAt": 1_900_000_000})
@@ -252,4 +289,5 @@ async def test_with_the_sdk_client_the_password_is_issued_before_the_key_login_r
     result = await mcp_client.call_tool("ssh_access", {"pod": "0123456789abcdef-0", "workspace": "0123456789abcdef"})
     body = _payload(result)
     assert body["password"] == "pw-9" and body["key_login"]["command"] == f"ssh -p 2222 {HANDLE}@{HOST}"
-    assert [m for m, _ in seen] == ["POST", "GET"] and "SERVER-" not in result.content[0].text
+    # The status read comes first; then one POST for the password and one GET for key login.
+    assert [m for m, _ in seen] == ["GET", "POST", "GET"] and "SERVER-" not in result.content[0].text
