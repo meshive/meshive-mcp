@@ -3,6 +3,21 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
+## v1.12.0
+
+`ssh_access` now also tells you whether you can log in to the pod with your own SSH key, and when you can, gives you
+the `command` for it. Unlike the password, that command isn't a secret. The one-time password still comes with the
+answer, so you can fall back to it if your key isn't accepted. For a stopped pod, or one still waiting for a machine,
+no password is issued: `ssh_access` says to start the pod or to wait until it runs.
+
+`account` with `include_ssh_keys` lists the SSH keys registered on your account: name, type and fingerprint. The
+agent can't add or remove SSH keys; you do that in the console under Credentials or with the `meshive` CLI.
+
+Built on the `meshive` Python SDK 1.12, which this release needs. Tool names are unchanged; `account` has one new
+argument, `include_ssh_keys`.
+
+Your private key never leaves your computer: neither tool asks for it or returns it.
+
 ## v1.11.1
 
 `account` with `include_referral` now describes the usage-based referral reward: a share of what each person you
@@ -12,17 +27,6 @@ Requests made over OAuth are now identified as coming from this server, so they 
 action emails, the same as requests made with an API key.
 
 Tool names and arguments are unchanged.
-
-`ssh_access` also returns `key_login`: whether the user can log in to the pod with their own SSH key, and when they
-can, the `command` for it (not a secret), built from the server's host, port and login name after checking each of
-them. It still issues one password per call, as before, so the user has it if the key is refused; `key_login` is
-null on a server or SDK without key login. `account` with `include_ssh_keys` lists the account's registered SSH keys
-(name, type, fingerprint). No tool adds or removes SSH keys: the user does that in the console or with the CLI.
-Needs the `meshive` SDK release that adds `get_ssh_connection` and `list_ssh_keys`.
-
-`ssh_access` issues no password for a stopped or waiting pod, which no login can reach: `password` and `command` are
-null and `next_step` says to start the pod first (stopped) or to wait until it runs (waiting). It used to issue one and
-say "use the password".
 
 ## v1.11.0
 
