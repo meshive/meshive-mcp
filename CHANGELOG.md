@@ -12,9 +12,18 @@ Host dashboard), `host_application_under_review`, `hosting_not_available`, `regi
 and `machines_still_setting_up`. Each says not to retry and what to tell the user. The tool no longer offers storage
 machines unasked: storage hosting is by invitation.
 
+## v1.13.0
+
+Every argument of every tool now has its own description in the tool's input schema, where clients show it; before,
+most formats were only in the tool description. The rule for `operation_id` moved from the end of each write tool's
+description into that argument's description. Input schemas no longer carry generated titles, and tools no longer
+publish an output schema that allowed any object; results still carry `structuredContent`.
+
 A serving replica that is still being set up without a pod shows its stage in the console's words in `servings`
 (for example "Booting instance & pulling image" instead of `allocated`), and `logs` says which stage such a replica
 is in when it has no log to read yet.
+
+Tool names and arguments are unchanged. Built on the `meshive` Python SDK 1.12, as before.
 
 ## v1.12.0
 
