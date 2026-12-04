@@ -16,16 +16,30 @@ A serving replica that is still being set up without a pod shows its stage in th
 (for example "Booting instance & pulling image" instead of `allocated`), and `logs` says which stage such a replica
 is in when it has no log to read yet.
 
-`ssh_access` also returns `key_login`: whether the user can log in to the pod with their own SSH key, and when they
-can, the `command` for it (not a secret), built from the server's host, port and login name after checking each of
-them. It still issues one password per call, as before, so the user has it if the key is refused; `key_login` is
-null on a server or SDK without key login. `account` with `include_ssh_keys` lists the account's registered SSH keys
-(name, type, fingerprint). No tool adds or removes SSH keys: the user does that in the console or with the CLI.
-Needs the `meshive` SDK release that adds `get_ssh_connection` and `list_ssh_keys`.
+## v1.12.0
 
-`ssh_access` issues no password for a stopped or waiting pod, which no login can reach: `password` and `command` are
-null and `next_step` says to start the pod first (stopped) or to wait until it runs (waiting). It used to issue one and
-say "use the password".
+`ssh_access` now also tells you whether you can log in to the pod with your own SSH key, and when you can, gives you
+the `command` for it. Unlike the password, that command isn't a secret. The one-time password still comes with the
+answer, so you can fall back to it if your key isn't accepted. For a stopped pod, or one still waiting for a machine,
+no password is issued: `ssh_access` says to start the pod or to wait until it runs.
+
+`account` with `include_ssh_keys` lists the SSH keys registered on your account: name, type and fingerprint. The
+agent can't add or remove SSH keys; you do that in the console under Credentials or with the `meshive` CLI.
+
+Built on the `meshive` Python SDK 1.12, which this release needs. Tool names are unchanged; `account` has one new
+argument, `include_ssh_keys`.
+
+Your private key never leaves your computer: neither tool asks for it or returns it.
+
+## v1.11.1
+
+`account` with `include_referral` now describes the usage-based referral reward: a share of what each person you
+refer spends, for a set number of months, with the conditions that apply.
+
+Requests made over OAuth are now identified as coming from this server, so they show as MCP in API key history and in
+action emails, the same as requests made with an API key.
+
+Tool names and arguments are unchanged.
 
 ## v1.11.0
 
@@ -53,11 +67,6 @@ The read tools also show what the console shows: how a task was submitted and wh
 input download log, a serving's replicas, failures and live numbers and the logs of its replicas, a workspace's host
 maintenance and host conversations, a machine's price, setup and hardware, which API key is in use, a volume's
 maintenance and access pod, and a template's full spec.
-
-Every argument of every tool now has its own description in the tool's input schema, where clients show it; before,
-most formats were only in the tool description. The rule for `operation_id` moved from the end of each write tool's
-description into that argument's description. Input schemas no longer carry generated titles, and tools no longer
-publish an output schema that allowed any object; results still carry `structuredContent`.
 
 ### New
 
