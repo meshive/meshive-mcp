@@ -3,6 +3,19 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
+## v1.13.0
+
+Every argument of every tool now has its own description in the tool's input schema, where clients show it; before,
+most formats were only in the tool description. The rule for `operation_id` moved from the end of each write tool's
+description into that argument's description. Input schemas no longer carry generated titles, and tools no longer
+publish an output schema that allowed any object; results still carry `structuredContent`.
+
+A serving replica that is still being set up without a pod shows its stage in the console's words in `servings`
+(for example "Booting instance & pulling image" instead of `allocated`), and `logs` says which stage such a replica
+is in when it has no log to read yet.
+
+Tool names and arguments are unchanged. Built on the `meshive` Python SDK 1.12, as before.
+
 ## v1.12.0
 
 `ssh_access` now also tells you whether you can log in to the pod with your own SSH key, and when you can, gives you
@@ -27,10 +40,6 @@ Requests made over OAuth are now identified as coming from this server, so they 
 action emails, the same as requests made with an API key.
 
 Tool names and arguments are unchanged.
-
-A serving replica that is still being set up without a pod shows its stage in the console's words in `servings`
-(for example "Booting instance & pulling image" instead of `allocated`), and `logs` says which stage such a replica
-is in when it has no log to read yet.
 
 ## v1.11.0
 
@@ -58,11 +67,6 @@ The read tools also show what the console shows: how a task was submitted and wh
 input download log, a serving's replicas, failures and live numbers and the logs of its replicas, a workspace's host
 maintenance and host conversations, a machine's price, setup and hardware, which API key is in use, a volume's
 maintenance and access pod, and a template's full spec.
-
-Every argument of every tool now has its own description in the tool's input schema, where clients show it; before,
-most formats were only in the tool description. The rule for `operation_id` moved from the end of each write tool's
-description into that argument's description. Input schemas no longer carry generated titles, and tools no longer
-publish an output schema that allowed any object; results still carry `structuredContent`.
 
 ### New
 
