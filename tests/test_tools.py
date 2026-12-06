@@ -226,6 +226,30 @@ async def test_workspace_needs_input(mcp_client, fake, with_key):
     assert body["workspaces"][1]["label"] == "prod"
 
 
+async def test_omitted_workspace_uses_personal(mcp_client, fake, with_key):
+    """Every account has a Personal space; leaving `workspace` out targets it instead of asking."""
+    from meshive.models import Workspace
+    personal = Workspace.from_dict({"namespaceName": "aaaaaaaaaaaaaaaa", "workspaceName": "Personal", "isPersonal": True})
+    from conftest import _ws
+    fake["setup"] = lambda inst: setattr(inst, "workspaces", [_ws("0123456789abcdef", "research"), personal])
+    # list tools list every workspace
+    body = _payload(await mcp_client.call_tool("pods", {}))
+    assert "needs_input" not in body
+    calls = fake["last"].calls
+    assert ("list_pods", ("aaaaaaaaaaaaaaaa",), {}) in calls and ("list_pods", ("0123456789abcdef",), {}) in calls
+    # single-workspace tools use Personal
+    from meshive_mcp.workspace import resolve
+    assert await resolve(fake["last"], None) == "aaaaaaaaaaaaaaaa"
+
+
+async def test_workspace_list_marks_personal(mcp_client, fake, with_key):
+    from conftest import _ws
+    fake["setup"] = lambda inst: setattr(inst, "workspaces", [_ws("0123456789abcdef", "research"),
+                                                               _ws("fedcba9876543210", "prod")])
+    body = _payload(await mcp_client.call_tool("pods", {}))
+    assert [w["personal"] for w in body["workspaces"]] == [False, False]
+
+
 async def test_sdk_error_translated(mcp_client, fake, with_key):
     fake["setup"] = lambda inst: inst.raise_on.update(list_pods=RateLimitError(429, "Too many", retry_after=7.0))
     result = await mcp_client.call_tool("pods", {"workspace": "0123456789abcdef"})

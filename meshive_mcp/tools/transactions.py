@@ -56,7 +56,7 @@ def register(server: MCPServer) -> None:
         Storage items are a volume being created, grown or deleted (`resource_name` is its pv_name); `capacity` is the
         requested size in MiB. The list shows a storage create or grow only for its first 3 minutes; a
         `transaction_id` lookup finds it at any time.
-        `workspace` takes the id from the workspaces tool (a label also works); pass "all" for every workspace, or omit it if the user has only one.
+        `workspace` takes the id from the workspaces tool (a label also works); pass "all" for every workspace, or omit it to use the Personal space (or the only workspace).
         A `transaction_id` lookup needs the single workspace the operation belongs to."""
         async with meshive_client(ctx) as client:
             if transaction_id is not None:

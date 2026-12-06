@@ -4,7 +4,9 @@
 - Any other string is treated as a **label** (workspace_name) and its id is looked up — in practice models often put
   the label where the id goes. If not found, `unknown_workspace` is returned with the candidate list.
 - "all" means every workspace in list tools (same as the CLI's `pods --all`).
-- Omitted: picked automatically if there's 1, an error if 0, and an "ask the user" response with the list if several.
+- Omitted: tools that act on one workspace use the user's Personal space when they have one (every account gets one),
+  and list tools list every workspace. Without a Personal: picked automatically if there's 1, an error if 0, and an
+  "ask the user" response with the list if several.
 The server stores no default (stateless). The model remembers it within the conversation.
 """
 from __future__ import annotations
@@ -42,8 +44,18 @@ async def _read(fn: Callable[..., Awaitable[T]], *args: Any) -> T:
 
 def _summary(workspaces: list[Workspace]) -> list[dict[str, Any]]:
     return [{"workspace": w.namespace_name, "label": w.workspace_name,
+             "personal": bool(_personal([w])),
              "member_role": w.member_role,
              "owner_emails": list(getattr(w, "owner_emails", None) or [])} for w in workspaces]
+
+
+def _personal(workspaces: list[Workspace]) -> str | None:
+    """The user's Personal space id, if the server marks one (isPersonal). Read from the raw item so an older SDK model
+    without the field still works."""
+    for w in workspaces:
+        if getattr(w, "is_personal", None) or (getattr(w, "raw", None) or {}).get("isPersonal"):
+            return w.namespace_name
+    return None
 
 
 def name_key(name: str | None) -> str:
@@ -98,6 +110,9 @@ async def resolve(client: AsyncMeshive, workspace: str | None, *, required: bool
     if not required:
         return None
     workspaces = await _read(client.list_workspaces)
+    personal = _personal(workspaces)
+    if personal:
+        return personal
     if len(workspaces) == 1:
         return workspaces[0].namespace_name
     if not workspaces:
@@ -124,6 +139,12 @@ async def resolve_many(client: AsyncMeshive, workspace: str | None, *, allow_all
     value = (workspace or "").strip()
     if value:
         one = value if _ID_RE.match(value) else _by_label(workspaces, value)
+    elif _personal(workspaces):
+        # With a Personal space the user always has somewhere to look, and their other workspaces may hold what they
+        # mean — list everything rather than only Personal (single-workspace tools pass allow_all=False and get Personal).
+        if allow_all and len(workspaces) > 1:
+            return WorkspaceTargets([w.namespace_name for w in workspaces], workspaces)
+        one = _personal(workspaces)
     elif len(workspaces) == 1:
         one = workspaces[0].namespace_name
     elif not workspaces:

@@ -84,7 +84,7 @@ def register(server: MCPServer) -> None:
     async def pod_history(
             ctx: Context[Any, Any],
             workspace: Annotated[str | None, Field(description=(
-                'The workspace id from the workspaces tool (a label also works); omit it if the user has only one. '
+                'The workspace id from the workspaces tool (a label also works); omit it to use the Personal space (or the only workspace). '
                 'Without `pod`, "all" lists the alerts of every workspace where the user is admin or billing.'))] = None,
             pod: Annotated[str | None, Field(description=(
                 "A pod_name or the pod's display name. Omitted: recent alerts across the workspace's pods."))] = None,
