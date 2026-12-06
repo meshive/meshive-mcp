@@ -34,7 +34,7 @@ def register(server: MCPServer) -> None:
         volume's files (running, creating, error, unavailable, missing; encrypted volumes stay missing until
         connect_storage unlocks them) and `downloader_restarts` its recent restarts (OOMKilled: out of memory; Evicted:
         ran out of temporary space). Operations still running on a volume are in the transactions tool.
-        `workspace` takes the id from the workspaces tool (a label also works); pass "all" for every workspace, or omit it if the user has only one."""
+        `workspace` takes the id from the workspaces tool (a label also works); pass "all" for every workspace, or omit it to use the Personal space (or the only workspace)."""
         async with meshive_client(ctx) as client:
             if storage is not None:
                 ws = await resolve(client, workspace)

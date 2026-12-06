@@ -624,8 +624,8 @@ To re-run a task, copy its settings from tasks(task=...); a secret env value can
         saved (wait, or cancel_task_upload). With confirm=false (default) it only lists what would happen to each task
         (`will`: delete, skip_running, skip_uploading or not_found) and deletes nothing; call again with the workspace
         id and confirm=true after the user agreed (a label is refused there). Needs the admin or billing role.
-        `workspace` takes the id from the workspaces tool (a label also works for the preview); omit it if the user
-        has only one."""
+        `workspace` takes the id from the workspaces tool (a label also works for the preview); omit it to use
+        the Personal space (or the only workspace)."""
         ids = list(dict.fromkeys(t.strip() for t in tasks if t and t.strip()))
         if not ids or len(ids) > MAX_DELETE_TASKS:
             raise invalid_argument(f"Pass 1 to {MAX_DELETE_TASKS} task_id values.")
