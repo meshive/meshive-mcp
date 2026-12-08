@@ -30,7 +30,7 @@ Record for each instance: image, launch mode, `args`, entrypoint and on-start sc
 | Launch mode (SSH, Jupyter, entrypoint) | None. The image starts the way it was built and SSH works beside it (`ssh_access` when the user asks). |
 | Container disk (`--disk`) | None: Meshive sizes the system disk and it doesn't keep data. Data that lived on the container disk goes to a volume at the same path. What was installed there doesn't move. |
 | Volume (`-v V.<id>:/path`) | `local_volumes=[{"name": ..., "mount_path": "/path", "size_gb": N}]`, at least 10 GiB and the data size × 1.1; or network storage (`create_storage`, then `volumes`) if other pods need it. |
-| Variables (`-e KEY=VALUE`) | Plain ones in `env`. Leave secret ones out of the tool calls: the user adds them with their values in the console before the app starts. |
+| Variables (`-e KEY=VALUE`) | Plain ones in `env`. Leave secret ones out of the tool calls: the user adds them with their values in the console before the app starts, in the pod's variables only after the data is verified, as in [runpod.md](runpod.md). |
 | Port maps (`-p 8000:8000`) | Template ports, served over HTTPS and locked by default. |
 | Raw TCP and UDP ports | None; use an SSH tunnel. |
 | Registry login (`--login`) | The user adds the login in the console; `source_credentials` gives its `registry_login_id` for `save_template`. |

@@ -36,7 +36,7 @@ Group the matches into pod lifecycle calls, serverless calls, storage, variables
 ## After the user agrees
 
 1. Change only the items they chose. Never write a real key, token or password into code, configuration or commits.
-2. To test, show the test command with the GPU and the hourly price from `estimate_pod` and wait for a yes. Run one test on one inexpensive GPU, then delete what the test created and check that nothing is left.
+2. To test, show the test command with the GPU and the hourly price from `estimate_pod` and wait for a yes. Run one test on one inexpensive GPU, then delete what the test created, with the delete's preview and the user's yes, and check that nothing is left.
 3. Report the files changed, the test result and its cost, and the gaps that remain.
 
 Sources: [Runpod automation code](https://docs.meshive.ai/migrate/runpod/automation-code/), [Runpod for AI agents](https://docs.meshive.ai/migrate/runpod/ai-agents/), [Vast.ai automation code](https://docs.meshive.ai/migrate/vast/automation-code/), [Vast.ai for AI agents](https://docs.meshive.ai/migrate/vast/ai-agents/), [Runpod reference tables](https://docs.meshive.ai/migrate/runpod/reference/), [Vast.ai reference tables](https://docs.meshive.ai/migrate/vast/reference/).

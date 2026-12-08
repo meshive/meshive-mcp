@@ -139,21 +139,22 @@ main() {
   export MESHIVE_API_KEY
 
   say "Installing the meshive CLI in $work_abs ..."
-  if python3 -m venv "$work/venv" >/dev/null 2>&1 && "$work/venv/bin/python" -m pip --version >/dev/null 2>&1; then
+  if env -u MESHIVE_API_KEY python3 -m venv "$work/venv" >/dev/null 2>&1 &&
+    env -u MESHIVE_API_KEY "$work/venv/bin/python" -m pip --version >/dev/null 2>&1; then
     py=$work/venv/bin/python
   else
     rm -rf -- "$work/venv"
-    python3 -m pip --version >/dev/null 2>&1 ||
+    env -u MESHIVE_API_KEY python3 -m pip --version >/dev/null 2>&1 ||
       die 1 "python3 here has neither venv nor pip, so the meshive CLI can't be installed without changing this machine. Nothing was uploaded."
     py=python3
     pip_target=$work/lib
   fi
   if [ -n "$pip_target" ]; then
-    python3 -m pip install -q --no-cache-dir --disable-pip-version-check --target "$pip_target" meshive >&2 ||
+    env -u MESHIVE_API_KEY python3 -m pip install -q --no-cache-dir --disable-pip-version-check --target "$pip_target" meshive >&2 ||
       die 1 "Installing the meshive CLI failed (see above). Nothing was uploaded."
     export PYTHONPATH="$pip_target${PYTHONPATH:+:$PYTHONPATH}"
   else
-    "$py" -m pip install -q --no-cache-dir --disable-pip-version-check meshive >&2 ||
+    env -u MESHIVE_API_KEY "$py" -m pip install -q --no-cache-dir --disable-pip-version-check meshive >&2 ||
       die 1 "Installing the meshive CLI failed (see above). Nothing was uploaded."
   fi
   "$py" -m meshive workspace "$workspace" -o name >/dev/null ||

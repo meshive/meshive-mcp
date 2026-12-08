@@ -27,7 +27,7 @@ Find out why a pod is not working by reading its state, logs and history, name t
 
 ## When a tool is missing
 
-If a tool is not in your list (the client may hide some tools of a large server, or the key may lack permission), say so. With a shell, use the matching `meshive` CLI command (`pods`, `pod`, `logs`, `pod-update`, `pod-exec`, `pod-exec-status`); without one, point the user to the console (https://console.meshive.ai). Never invent results.
+If a tool is not in your list (the client may hide some tools of a large server, or the key may lack permission), say so. With a shell, use the matching `meshive` CLI command (`pods`, `pod`, `logs`, `pod-update`, `pod-exec`, `pod-exec-status`, `pod-stop`, `pod-start`, `pod-restart`, `pod-delete`); without one, point the user to the console (https://console.meshive.ai). Never invent results.
 
 ## Diagnose first (read only)
 
