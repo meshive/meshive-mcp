@@ -20,9 +20,9 @@ as one with the plugin installed. Every answer says which plugin commit the guid
 `plugin_version`) and which server version is answering (`server_version`), so you can tell when they are out of
 date.
 
-The server instructions now end their spending rules with a `Guides:` line that points to the tool. Some clients cut
-long instructions: the first three rule sections now fit within 2,048 characters and the part kept within 4,096, and
-`meshive-server-rules` returns the full text to clients that cut it.
+The server instructions now follow their spending rules with a `Guides:` section that points to the tool. Some
+clients cut long instructions: the first three rule sections now fit within 2,048 characters and the part kept within
+4,096, and `meshive-server-rules` returns the full text to clients that cut it.
 
 Tool names and arguments are unchanged except the new `guides` tool. Built on the `meshive` Python SDK 1.12, as before.
 

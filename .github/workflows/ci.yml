@@ -45,6 +45,18 @@ jobs:
           fi
       - run: pytest
 
+  guides:
+    name: Guides match the plugin's real branch (real only)
+    if: (github.event_name == 'push' && github.ref_name == 'real') || (github.event_name == 'pull_request' && github.base_ref == 'real')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Check meshive_mcp/guides against meshive-agent-plugins real
+        run: |
+          git clone --quiet --depth 1 --branch real --single-branch \
+            https://github.com/meshive/meshive-agent-plugins "$RUNNER_TEMP/agent-plugins"
+          python3 scripts/sync_guides.py "$RUNNER_TEMP/agent-plugins" origin/real --check
+
   image:
     name: Build, smoke-test, publish (dev/real push)
     needs: test
