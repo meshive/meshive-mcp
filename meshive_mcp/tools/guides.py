@@ -135,6 +135,8 @@ def register(server: MCPServer) -> None:
         """Read Meshive's agent guides: step-by-step procedures (skills) for deploying a pod, diagnosing one and
         moving a workspace from another GPU cloud, the reference docs and helper script they use, and the server's
         full rules. Call it without `guide_id` to list the guides, then with a `guide_id` to read one.
+        Before multi-step work, read guide `meshive` unless that skill is loaded; if the server instructions look cut,
+        read guide `meshive-server-rules`.
         Every answer names the plugin version and server version the guides come from. It needs no API key."""
         if guide_id is None:
             return {"items": [{k: g[k] for k in ("id", "kind", "title", "description")} for g in _GUIDES.values()],

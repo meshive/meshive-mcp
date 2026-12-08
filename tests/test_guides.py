@@ -253,3 +253,11 @@ async def test_guides_name_real_tools(mcp_client):
             props = tools[name].input_schema["properties"]
             for arg in re.findall(r"([A-Za-z_]\w*)=", args):
                 assert arg in props, (guide_id, name, arg)
+
+
+@pytest.mark.anyio
+async def test_guides_description_points_to_the_first_guide_and_the_full_rules(mcp_client):
+    """Clients that cut the server instructions before the Guides line still see the pointer in the tool list."""
+    tool = next(t for t in (await mcp_client.list_tools()).tools if t.name == "guides")
+    assert "guide `meshive` unless that skill is loaded" in tool.description
+    assert "`meshive-server-rules`" in tool.description
