@@ -74,6 +74,24 @@ client, so they need no network and no API key.
 - When adding or removing a tool, update the tool sets in `tests/test_tools.py`, the tool table in `README.md` and
   `CHANGELOG.md`.
 
+## Guides
+
+`meshive_mcp/guides/` holds the agent skills the server hands out as guides. The text is owned by the public
+[meshive-agent-plugins](https://github.com/meshive/meshive-agent-plugins) repository: change a skill there, then
+copy it here with the sync script. Don't edit `meshive_mcp/guides/skills/` by hand.
+
+```bash
+python scripts/sync_guides.py <path-to-plugin-clone> <ref>            # copy the skills from that commit
+python scripts/sync_guides.py <path-to-plugin-clone> <ref> --check    # exit 1 if the copy differs
+```
+
+The script resolves `<ref>` to a full commit SHA, reads the files from that commit (not the working tree), leaves
+out `evals/`, and records the commit and the plugin version in `meshive_mcp/guides/source.json`. A change that
+goes to `dev` is synced from the plugin repository's `dev` commit, and a change that goes to `real` from its `real`
+commit, so run `--check` against that branch before merging. The files ship in the wheel through the
+`package-data` globs in `pyproject.toml`; a new kind of file under a skill needs a glob there
+(`tests/test_guides.py` checks that every file is covered).
+
 ## Images and releases
 
 `dev` is the default branch, and pull requests go there. `real` holds what is deployed in production.
