@@ -1,6 +1,6 @@
-"""Reads the agent skills bundled in meshive_mcp/guides and serves them as guides.
+"""Reads the agent skills bundled in meshive_mcp/guides and serves them through the `guides` tool.
 
-This module only loads files; it registers nothing and has no side effects on import.
+The guides are loaded once, when the module is imported; a call never touches the filesystem or the network.
 """
 
 from __future__ import annotations
@@ -9,8 +9,12 @@ import json
 import re
 from pathlib import Path
 
+from mcp.server.mcpserver import MCPServer
+
 from .. import __version__
+from ..errors import tool_error
 from ..instructions import INSTRUCTIONS
+from ._common import READ_ONLY, meshive_tool
 
 GUIDES_ROOT: Path = Path(__file__).resolve().parents[1] / "guides"
 SERVER_RULES_ID = "meshive-server-rules"
@@ -115,3 +119,28 @@ def source_info() -> dict:
         "plugin_commit": source["commit"],
         "server_version": __version__,
     }
+
+
+_GUIDES = load_guides()
+_SOURCE = source_info()
+_NOT_FOUND_STEP = "Call guides without guide_id for the list of ids. Do not guess ids."
+
+
+def register(server: MCPServer) -> None:
+    @meshive_tool(server, "guides", title="Read Meshive guides", annotations=READ_ONLY, arg_docs={
+        "guide_id": 'A guide id from the list (for example "meshive-pod-deploy" or "meshive-migrate/runpod"). '
+                    "Omit to list the guides.",
+    })
+    async def guides(guide_id: str | None = None) -> dict:
+        """Read Meshive's agent guides: step-by-step procedures (skills) for deploying a pod, diagnosing one and
+        moving a workspace from another GPU cloud, the reference docs and helper script they use, and the server's
+        full rules. Call it without `guide_id` to list the guides, then with a `guide_id` to read one.
+        Every answer names the plugin version and server version the guides come from. It needs no API key."""
+        if guide_id is None:
+            return {"items": [{k: g[k] for k in ("id", "kind", "title", "description")} for g in _GUIDES.values()],
+                    "total": len(_GUIDES), **_SOURCE, "note": "Read one with guide_id."}
+        guide = _GUIDES.get(guide_id)
+        if guide is None:
+            close = [i for i in _GUIDES if guide_id and (guide_id in i or i in guide_id)]
+            raise tool_error("guide_not_found", f"No guide with id '{guide_id}'.", _NOT_FOUND_STEP, close=close)
+        return {**guide, **_SOURCE}

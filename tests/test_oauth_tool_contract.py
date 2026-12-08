@@ -21,8 +21,8 @@ async def test_published_cases_enforce_scope_before_the_sdk(private, http, case)
     if case.scope == "public":
         return
     for token, status in ((None, 401), ("mshoa_reader", 403) if "write" in required else ("mshoa_expired", 401)):
-        if token is None and case.tool == "gpus" and case.arguments.get("rental_type", "demand") != "task":
-            continue  # This variant also has an anonymous price-only result.
+        if token is None and oauth.public_call(case.tool, case.arguments):
+            continue  # This variant also has an anonymous result.
         r = await http.post("/mcp", headers={**HEADERS, **({"Authorization": "Bearer " + token} if token else {})},
                             json=_rpc("tools/call", {"name": case.tool, "arguments": case.arguments}))
         assert r.status_code == status

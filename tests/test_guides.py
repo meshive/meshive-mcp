@@ -157,6 +157,99 @@ def test_source_info():
     assert info["server_version"] == __version__
 
 
-def test_guides_module_is_not_registered_yet():
-    text = (PACKAGE / "tools" / "__init__.py").read_text(encoding="utf-8")
-    assert "guides" not in text
+# --- the tool -------------------------------------------------------------------------------------------------------
+
+import json  # noqa: E402
+
+import pytest  # noqa: E402
+
+
+def _body(result):
+    assert result.content and result.content[0].type == "text"
+    return json.loads(result.content[0].text)
+
+
+@pytest.mark.anyio
+async def test_guides_lists_without_a_key(mcp_client):
+    out = _body(await mcp_client.call_tool("guides", {}))
+    assert out["total"] == 9 and len(out["items"]) == 9
+    assert out["items"][0]["id"] == "meshive"
+    assert set(out["items"][0]) == {"id", "kind", "title", "description"}
+    assert re.fullmatch(r"[0-9a-f]{40}", out["plugin_commit"])
+    assert out["note"] == "Read one with guide_id."
+    assert out["server_version"] and out["plugin_version"]
+
+
+@pytest.mark.anyio
+async def test_guides_serves_the_script_unchanged(mcp_client):
+    out = _body(await mcp_client.call_tool("guides", {"guide_id": "meshive-migrate/scripts/pack_workspace.sh"}))
+    path = GUIDES_ROOT / "skills" / "meshive-migrate" / "scripts" / "pack_workspace.sh"
+    assert out["body"] == path.read_text(encoding="utf-8")
+
+
+@pytest.mark.anyio
+async def test_guides_reads_one(mcp_client):
+    ref = _body(await mcp_client.call_tool("guides", {"guide_id": "meshive-migrate/runpod"}))
+    assert ref["kind"] == "reference" and "pack_workspace.sh" in ref["body"]
+    assert {"id", "title", "description", "plugin_version", "plugin_commit", "server_version"} <= set(ref)
+    script = _body(await mcp_client.call_tool("guides", {"guide_id": "meshive-migrate/scripts/pack_workspace.sh"}))
+    assert script["kind"] == "script" and "split" in script["body"]
+    rules = _body(await mcp_client.call_tool("guides", {"guide_id": SERVER_RULES_ID}))
+    assert rules["body"] == INSTRUCTIONS
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("guide_id", ["nope", "../../etc/passwd", "meshive-migrate/../x"])
+async def test_guides_unknown_id(mcp_client, guide_id):
+    result = await mcp_client.call_tool("guides", {"guide_id": guide_id})
+    assert result.is_error
+    err = _body(result)
+    assert err["code"] == "guide_not_found"
+    assert err["message"] == f"No guide with id '{guide_id}'."
+    assert err["next_step"] == "Call guides without guide_id for the list of ids. Do not guess ids."
+
+
+@pytest.mark.anyio
+async def test_guides_unknown_id_suggests_close_ids(mcp_client):
+    err = _body(await mcp_client.call_tool("guides", {"guide_id": "runpod"}))
+    assert err["close"] == ["meshive-migrate/runpod"]
+    err = _body(await mcp_client.call_tool("guides", {"guide_id": "meshive-migrate/runpod/extra"}))
+    assert "meshive-migrate/runpod" in err["close"]
+
+
+@pytest.mark.anyio
+async def test_guides_never_touches_the_filesystem_at_call_time(mcp_client, monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("the guides are loaded once at import")
+    monkeypatch.setattr(Path, "read_text", boom)
+    monkeypatch.setattr(Path, "read_bytes", boom)
+    monkeypatch.setattr(Path, "open", boom)
+    assert _body(await mcp_client.call_tool("guides", {"guide_id": "meshive"}))["kind"] == "skill"
+    assert _body(await mcp_client.call_tool("guides", {}))["total"] == 9
+
+
+@pytest.mark.anyio
+async def test_guides_is_listed_first(mcp_client):
+    tools = (await mcp_client.list_tools()).tools
+    assert tools[0].name == "guides"
+    spec = json.dumps(tools[0].model_dump(by_alias=True, exclude_none=True), ensure_ascii=False)
+    assert len(spec.encode("utf-8")) <= 2000, len(spec.encode("utf-8"))
+
+
+@pytest.mark.anyio
+async def test_guides_name_real_tools(mcp_client):
+    tools = {t.name: t for t in (await mcp_client.list_tools()).tools}
+    skills = {k: g for k, g in load_guides().items() if g["kind"] == "skill"}
+    assert len(skills) == 4
+    for guide_id, guide in skills.items():
+        table = re.search(r"^## Tools\n(.*?)(?=^## |\Z)", guide["body"], re.S | re.M)
+        assert table, guide_id
+        named = re.findall(r"^\|\s*`([a-z_]+)`", table.group(1), re.M)
+        assert named, guide_id
+        assert set(named) <= tools.keys(), (guide_id, sorted(set(named) - tools.keys()))
+        for name, args in re.findall(r"\b([a-z_]+)\(([^)]*)\)", guide["body"]):
+            if name not in tools:
+                continue
+            props = tools[name].input_schema["properties"]
+            for arg in re.findall(r"([A-Za-z_]\w*)=", args):
+                assert arg in props, (guide_id, name, arg)

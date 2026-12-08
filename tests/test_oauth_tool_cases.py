@@ -6,6 +6,7 @@ from jsonschema import validate
 from meshive import AsyncMeshive
 
 from oauth_tool_cases import CASES, VARIANTS
+from meshive_mcp import oauth
 from meshive_mcp.tools._common import _UNRECORDED, _WRITES
 
 pytest_plugins = ("oauth_case_fixtures",)
@@ -14,7 +15,7 @@ pytest_plugins = ("oauth_case_fixtures",)
 @pytest.mark.anyio
 async def test_every_registered_tool_has_one_base_case(mcp_client):
     tools = (await mcp_client.list_tools()).tools
-    assert len(tools) == 98
+    assert len(tools) == 99
     assert Counter(t.name for t in tools) == Counter(case.tool for case in CASES)
     by_name = {tool.name: tool for tool in tools}
     for case in (*CASES, *VARIANTS):
@@ -22,7 +23,7 @@ async def test_every_registered_tool_has_one_base_case(mcp_client):
         validate(case.arguments, tool.input_schema)
         assert set(case.arguments) <= tool.input_schema["properties"].keys(), case
         if case.scope == "public":
-            assert case.tool == "gpus" and case.sdk is None
+            assert case.tool in oauth.PUBLIC and case.sdk is None
             continue
         assert callable(getattr(AsyncMeshive, case.sdk)), case
         if case.sdk in _WRITES:
