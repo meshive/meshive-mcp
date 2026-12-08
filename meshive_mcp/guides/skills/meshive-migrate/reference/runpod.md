@@ -37,7 +37,7 @@ df -h /tmp
 | Volume disk (`volumeInGb`, `volumeMountPath`) | `local_volumes=[{"name": "workspace", "mount_path": "/workspace", "size_gb": N}]`, at least 10 GiB and at least the data size × 1.1. Not on spot pods. |
 | Network volume | `create_storage(name=..., size_gb=N)`, then `volumes=[{"storage": "<pv_name>", "mount_path": "/workspace"}]`. Any pod in the workspace can mount it. |
 | Container disk (`containerDiskInGb`) | None: Meshive sizes the system disk. What was installed there doesn't move. |
-| Variables (`env`) | Plain ones in `env`. Leave secret ones out of `save_template` and `create_pod`: the user adds them with their values in the console (the template's or the pod's variables) before the app starts. |
+| Variables (`env`) | Plain ones in `env`. Leave secret ones out of `save_template` and `create_pod`; the user adds them with their values in the console before the app starts, in the template's variables before the pod is created or in the pod's only after the data is verified (a console edit restarts the pod, which would cut the unpack short). |
 | HTTP ports (`8000/http`) | Template ports, served over HTTPS and locked by default. |
 | TCP ports (`22/tcp` and others) | None. SSH works without a port (`ssh_access` when the user asks); other protocols go through an SSH tunnel. |
 | Registry credential | The user adds the login in the console; `source_credentials` gives its `registry_login_id` for `save_template`. |
@@ -74,6 +74,8 @@ Ask the user to create an API key in the console (**Credentials › SDK & CLI ke
 
 ### Run the script
 
+First ask the user to pause or stop whatever in their pod writes to `/workspace` (a training run, a notebook kernel, the app). The user does that; you don't stop the pod. If the writer is the container's main process (such as the app the pod's start command runs), stopping it may restart the container: ask the user to pause the work inside the app instead, or to accept a restart and run the packing afterwards. A file that changes while it is packed stops the run (see "If it stops").
+
 **Over SSH**, when `runpodctl ssh info` shows full SSH: a public IP with port 22 exposed. Runpod's proxied basic SSH has fewer features; if the command fails over it, use the web terminal. The user puts the key in the environment your shell commands run in, for example by starting you from a terminal where they ran `read -rs MESHIVE_MIGRATE_KEY && export MESHIVE_MIGRATE_KEY`. Check it with `[ -n "$MESHIVE_MIGRATE_KEY" ] && echo set`, never by printing it. Then send the key line first and the script after it:
 
 ```bash
@@ -98,6 +100,8 @@ bash /tmp/mshv-pack.sh /workspace <workspace> <prefix>
 ```
 
 **If it stops:** exit status 3 means too little free space. The message names the largest part size that fits (free space minus 1 GiB, in whole GiB), for example `rerun with part size 12G`, or says that even 1G doesn't fit. Show that to the user and ask before running again with it: smaller parts mean more assets to attach. The other way is `TMPDIR` set to a folder on another disk outside the data. Never delete or move the user's files to make room. Exit status 2 is a wrong argument or a missing key; 1 is anything else, with the error above it. Assets it uploaded before failing are listed on stderr; `assets` shows them by name. A new run starts over with a new prefix.
+
+Exit status 1 after `tar: <file>: file changed as we read it` and `Packing or uploading stopped` means something wrote to `/workspace` during the run. `tar` still read to the end, so every part was uploaded (and is billed) but the manifest was not. Ask the user to pause or stop what writes there, then follow the rerun steps above: with a yes, delete that run's parts with `delete_asset`, and run again with a new prefix.
 
 ### Receiving pod
 
@@ -124,10 +128,19 @@ Check `command_status(pod=..., run_id=...)` every few minutes until `state` is `
 Run in the background the same way:
 
 ```bash
-cd /workspace && sha256sum -c --quiet /inputs/<prefix>-manifest/mshv-manifest.sha256 && find . \( -type d -printf 'd %p\n' \) -o \( -type l -printf 'l %p -> %l\n' \) | LC_ALL=C sort | diff /inputs/<prefix>-manifest/mshv-tree.txt - && echo verified
+cd /workspace && m=/inputs/<prefix>-manifest && sha256sum -c --quiet "$m/mshv-manifest.sha256" &&
+{ find . \( -type d -printf 'd %p\n' \) -o \( -type l -printf 'l %p -> %l\n' \) | LC_ALL=C sort |
+  diff "$m/mshv-tree.txt" -; echo "diff-status $?"; } |
+awk '/^> / { print "extra on Meshive:", substr($0, 3); next }
+  /^diff-status [01]$/ { ok = 1; next }
+  /^[0-9]/ || /^---$/ { next }
+  { bad = 1; print }
+  END { exit bad || !ok }' && echo verified
 ```
 
-It passed only when `exit_code` is 0 and the output ends with `verified`. Report how many files, folders and links were checked (line counts of the two manifest files). A `FAILED` line or a `<` line means a file, folder or link is missing or different: the data has not moved, so say so and don't continue to the restore. A `>` line alone (such as `lost+found`) is something the source didn't have; report it.
+It passed only when `exit_code` is 0 and the output ends with `verified`. Report how many files, folders and links were checked (line counts of the two manifest files). An `extra on Meshive:` line is a folder or link the source didn't have (such as `lost+found`): it doesn't fail the check; report it. Anything else fails it: a `FAILED` line is a file that is missing or different, a `<` line a folder or link that is missing or different, and any other line means the check couldn't run. Then the data has not moved: say so and don't continue to the restore.
+
+The check needs GNU `find` (`-printf`), `sha256sum` and `diff` in the receiving image. On a Busybox or Alpine image, install `coreutils`, `findutils` and `diffutils` first, or tell the user the check can't run in that image.
 
 ### Restore the start command
 

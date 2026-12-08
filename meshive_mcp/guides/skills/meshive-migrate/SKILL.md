@@ -1,6 +1,6 @@
 ---
 name: meshive-migrate
-description: Move workloads from Runpod or Vast.ai to Meshive. Inventory the source read-only, show a plan table with an hourly cost cap, then rebuild pod settings as a template and pod, copy volume data with a checksum manifest, turn vLLM endpoints into servings, and verify each one. Use when the user wants to migrate, move or switch pods, instances, volumes, templates, endpoints or code from Runpod or Vast.ai to Meshive. Nothing on the source platform is changed or deleted.
+description: Move workloads from Runpod or Vast.ai to Meshive. Inventory the source read-only, show a plan table with an hourly cost cap, then rebuild pod settings as a template and pod, copy volume data with a checksum manifest, turn vLLM endpoints into servings, and verify each one. Use when the user wants to migrate, move or switch pods, instances, volumes, templates, endpoints or code from Runpod or Vast.ai to Meshive. The source is only read, apart from temporary steps the user approves.
 license: Apache-2.0
 metadata:
   version: "0.2.0"
@@ -8,7 +8,7 @@ metadata:
 
 # Migrate from Runpod or Vast.ai
 
-Move one workload at a time from Runpod or Vast.ai to Meshive: read what runs there, agree a plan and an hourly cap with the user, rebuild it on Meshive, copy its data and prove it arrived. The source platform is only read.
+Move one workload at a time from Runpod or Vast.ai to Meshive: read what runs there, agree a plan and an hourly cap with the user, rebuild it on Meshive, copy its data and prove it arrived.
 
 ## Tools
 
@@ -30,22 +30,22 @@ Move one workload at a time from Runpod or Vast.ai to Meshive: read what runs th
 | `detect_model` | Check that a vLLM endpoint's Hugging Face model can be served. |
 | `register_model` | Register that model; costs nothing. |
 | `deploy_serving` | The serving that replaces a vLLM endpoint; `confirm=false` shows the worst-case hourly cost. |
-| `delete_asset` | After verification and a yes: delete the temporary assets; previews with `confirm=false`. |
+| `delete_asset` | With a yes: the temporary assets after verification, or a failed run's parts before a rerun; previews with `confirm=false`. |
 | `guides` | Without a shell: `guides(guide_id="meshive-migrate/scripts/pack_workspace.sh")` returns the script to hand over. |
 
 ## When a tool is missing
 
-If a tool is not in your list (the client may hide some tools of a large server, or the key may lack write permission), say so. With a shell, use the matching `meshive` CLI command (`gpus`, `templates`, `pods`, `pod`, `logs`, `pod-create`, `pod-update`, `pod-exec`, `pod-exec-status`, `asset-upload`, `assets`, `storages`, `storage-create`, `serving-deploy`); without one, point the user to the console (https://console.meshive.ai). Never invent results or claim that something was created or moved.
+If a tool is not in your list (the client may hide some tools of a large server, or the key may lack write permission), say so. With a shell, use the matching `meshive` CLI command (`gpus`, `templates`, `pods`, `pod`, `logs`, `pod-create`, `pod-update`, `pod-exec`, `pod-exec-status`, `asset-upload`, `assets`, `storages`, `storage-create`, `model-detect`, `model-register`, `serving-deploy`); without one, point the user to the console (https://console.meshive.ai). Never invent results or claim that something was created or moved.
 
 ## Rules
 
 1. **Inventory first.** Read everything about the workload on the source before planning: a Runpod or Vast.ai MCP server's read tools, or the read-only commands in the references.
-2. **The source is read only.** Never stop, start, edit, delete or write to anything on Runpod or Vast.ai, and don't suggest it. The only exceptions are the temporary steps in the references (temporary files outside the data, starting a stopped pod or a temporary pod to read a volume), each shown with its cost and done only after a yes.
+2. **The source is read only.** Never stop, start, edit, delete or write to anything on Runpod or Vast.ai, and don't suggest it. The only exceptions are the temporary steps in the references: temporary files outside the data, asking the user to pause what writes to `/workspace` while it is packed, starting a stopped pod or a temporary pod to read a volume (each shown with its cost and done only after a yes), and afterwards stopping that pod again or deleting the temporary pod, each after the user's yes.
 3. **Plan, cap, then yes.** Show a plan table (source item, Meshive target, how it moves, hourly cost, temporary costs) and an hourly cost cap. Create nothing billable before the user agrees; pass the cap as `max_price_per_hour` or `price_cap_per_hour`.
 4. **Secrets by name only.** Carry over the names of secret variables and registry logins, never their values: don't repeat values the source shows, and never ask for one in chat. The user enters values in the console.
 5. **One workload at a time.** Finish and verify one pod, volume or endpoint before the next.
 6. **Verify with evidence.** Data has moved only when the manifest check passes; an app works only when a real request gets its answer. Otherwise say what failed and what is left.
-7. **Source cleanup only on request.** Don't offer to stop or delete source resources. If the user asks, do it only after verification, name exactly what goes, and get a separate yes.
+7. **Source cleanup only on request.** Don't offer to stop or delete source resources, except to put back what this migration started. If the user asks, do it only after verification, name exactly what goes, and get a separate yes.
 8. **Say what can't move.** List every gap in the plan.
 
 ## Scope
