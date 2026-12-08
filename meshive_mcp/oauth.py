@@ -62,9 +62,11 @@ def required_scope(name, args):
 
 def public_call(name, args):
     """Whether this call is answered without credentials: all of `guides`, and the price catalog of `gpus`."""
-    if name == "guides":
-        return True
-    return name == "gpus" and rental_mode(args.get("rental_type")) in ("demand", "spot")
+    if name not in PUBLIC:
+        return False
+    if name == "gpus":
+        return rental_mode(args.get("rental_type")) in ("demand", "spot")
+    return name == "guides"
 
 
 def schemes(name):
