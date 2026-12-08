@@ -3,7 +3,7 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
-## Unreleased
+## v1.14.0
 
 `host_install_command` reports the server's refusals with their own error codes instead of `invalid_request`, whose
 advice to fix the arguments and retry was wrong for them: `host_approval_required` (the user applies in the console's
@@ -11,6 +11,20 @@ Host dashboard), `host_application_under_review`, `hosting_not_available`, `regi
 `storage_hosting_not_available`, and the install limits `too_many_pending_installs`, `daily_install_limit_reached`
 and `machines_still_setting_up`. Each says not to retry and what to tell the user. The tool no longer offers storage
 machines unasked: storage hosting is by invitation.
+
+New read-only tool `guides`. It serves the same agent skills the Meshive plugin ships (`meshive`,
+`meshive-pod-deploy`, `meshive-pod-doctor` and `meshive-migrate`), their reference documents, a helper script, and
+`meshive-server-rules`, this server's full instructions. Call it with no argument to list the guides, or with
+`guide_id` to read one. It works without signing in, so a client that only connects the server reads the same skills
+as one with the plugin installed. Every answer says which plugin commit the guides come from (`plugin_commit`, with
+`plugin_version`) and which server version is answering (`server_version`), so you can tell when they are out of
+date.
+
+The server instructions now end their spending rules with a `Guides:` line that points to the tool. Some clients cut
+long instructions: the first three rule sections now fit within 2,048 characters and the part kept within 4,096, and
+`meshive-server-rules` returns the full text to clients that cut it.
+
+Tool names and arguments are unchanged except the new `guides` tool. Built on the `meshive` Python SDK 1.12, as before.
 
 ## v1.13.0
 
