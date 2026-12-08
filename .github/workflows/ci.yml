@@ -59,7 +59,8 @@ jobs:
 
   image:
     name: Build, smoke-test, publish (dev/real push)
-    needs: test
+    needs: [test, guides]
+    if: ${{ !cancelled() && needs.test.result == 'success' && (needs.guides.result == 'success' || (needs.guides.result == 'skipped' && !(github.event_name == 'push' && github.ref_name == 'real'))) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
