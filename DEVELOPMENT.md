@@ -89,9 +89,10 @@ The script resolves `<ref>` to a full commit SHA, reads the files from that comm
 out `evals/`, and records the commit and the plugin version in `meshive_mcp/guides/source.json`. A change that
 goes to `dev` is synced from the plugin repository's `dev` commit, and a change that goes to `real` from its `real`
 commit, so run `--check` against that branch before merging. On pushes to `real` and pull requests into it, CI
-clones the plugin repository's `real` branch and fails if `--check` against it fails. The files ship in the wheel
-through the `package-data` globs in `pyproject.toml`; a new kind of file under a skill needs a glob there
-(`tests/test_guides.py` checks that every file is covered).
+clones the plugin repository's `real` branch and fails if `--check` against it fails; the image job then doesn't
+run, so a `real` push publishes no image. The files ship in the wheel through the `package-data` globs in
+`pyproject.toml`; a new kind of file under a skill needs a glob there (`tests/test_guides.py` checks that every file
+is covered).
 
 ## Images and releases
 
