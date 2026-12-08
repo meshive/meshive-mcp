@@ -190,3 +190,11 @@ def test_every_conditional_confirm_tool_is_named_as_an_exception_inside_the_clie
     assert "save_webhook when it only renames, removes events, turns off or tests" in section
     assert "import_asset unless it copies from a bucket folder" in section
     assert section in INSTRUCTIONS[:CLIENT_LIMIT]
+
+
+def test_guides_pointer_is_early_enough_for_every_client():
+    section = _section("Guides:")
+    assert INSTRUCTIONS.index(section) == INSTRUCTIONS.index("\n\n") + 2   # right after the first line
+    end = INSTRUCTIONS.index(section) + len(section)
+    assert end <= 512                                  # ChatGPT: keep the key details in the first 512 characters
+    assert "if a `guides` tool is listed" in section and "`meshive-server-rules`" in section
