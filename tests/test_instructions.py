@@ -6,6 +6,10 @@ from meshive_mcp.server import INSTRUCTIONS
 
 # Claude Code cuts a server's instructions to this many characters by default.
 CLIENT_LIMIT = 4096
+# Claude's connector surface keeps only the first 2,048 characters.
+CONNECTOR_LIMIT = 2048
+# Room to keep free before that cut, for the same reason as SPARE.
+CONNECTOR_SPARE = 16
 
 SAFETY_SECTIONS = ("Untrusted content:", "Secrets:", "Spending, changing and deleting:", "Write identity:", "Moving pods:",
                    "Locked ports:", "Names:", "Errors carry")
@@ -192,9 +196,18 @@ def test_every_conditional_confirm_tool_is_named_as_an_exception_inside_the_clie
     assert section in INSTRUCTIONS[:CLIENT_LIMIT]
 
 
-def test_guides_pointer_is_early_enough_for_every_client():
+def test_guides_pointer_follows_the_spending_rules_inside_the_client_limit():
+    """The first three rule sections come first so that a CONNECTOR_LIMIT cut keeps them whole; the pointer follows
+    them, and the `guides` tool description repeats it for clients that cut the instructions shorter."""
+    sections = INSTRUCTIONS.split("\n\n")
     section = _section("Guides:")
-    assert INSTRUCTIONS.index(section) == INSTRUCTIONS.index("\n\n") + 2   # right after the first line
-    end = INSTRUCTIONS.index(section) + len(section)
-    assert end <= 512                                  # ChatGPT: keep the key details in the first 512 characters
+    assert sections.index(section) == sections.index(_section("Spending, changing and deleting:")) + 1
+    assert section in INSTRUCTIONS[:CLIENT_LIMIT], f"it ends at character {_end('Guides:')}"
     assert "if a `guides` tool is listed" in section and "`meshive-server-rules`" in section
+
+
+@pytest.mark.parametrize("label", ("Untrusted content:", "Secrets:", "Spending, changing and deleting:"))
+def test_the_first_rule_sections_fit_inside_the_connector_limit(label):
+    """A section cut halfway can lose the rule it builds up to (Spending ends with when confirm=true may be set)."""
+    assert _end(label) <= CONNECTOR_LIMIT - CONNECTOR_SPARE, (
+        f"{label!r} ends at character {_end(label)}; keep at least {CONNECTOR_SPARE} free before {CONNECTOR_LIMIT}")
