@@ -113,7 +113,7 @@ def register(server: MCPServer) -> None:
             raise invalid_argument("`image` is empty: pass an image reference such as \"org/name:tag\".")
         async with meshive_client(ctx) as client:
             if image is not None:
-                # The image is read on behalf of one workspace (its registry logins); omitted, Personal (or the only one).
+                # The image is read on behalf of one workspace (its registry logins); omitted, the only one.
                 targets = await resolve_many(client, workspace, allow_all=False)
                 if needs_input(targets):
                     return targets

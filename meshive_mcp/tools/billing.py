@@ -62,7 +62,7 @@ def register(server: MCPServer) -> None:
             limit: int | None = None, cursor: str | None = None,
             workspace: Annotated[str | None, Field(description=(
                 'kind "workspace" and "shared_earnings": the workspace id from the workspaces tool (a label also '
-                "works); omit it to use the Personal space (or the only workspace). The other kinds don't use it."))] = None) -> dict[str, Any]:
+                "works); omit it if the user has only one. The other kinds don't use it."))] = None) -> dict[str, Any]:
         """Show money movements: `kind` "credit" lists top-ups and refunds; "earnings" shows host earnings per day;
         "payouts" lists the payouts of a host's earnings (the last 90 days by default), with a `summary` of the payout
         account: whether it exists and is fully onboarded, and the earnings waiting to be paid out.

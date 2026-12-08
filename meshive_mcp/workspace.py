@@ -4,9 +4,10 @@
 - Any other string is treated as a **label** (workspace_name) and its id is looked up — in practice models often put
   the label where the id goes. If not found, `unknown_workspace` is returned with the candidate list.
 - "all" means every workspace in list tools (same as the CLI's `pods --all`).
-- Omitted: tools that act on one workspace use the user's Personal space when they have one (every account gets one),
-  and list tools list every workspace. Without a Personal: picked automatically if there's 1, an error if 0, and an
-  "ask the user" response with the list if several.
+- Omitted: picked automatically if there's 1 (a new account has only its Personal space), an error if 0, and an "ask
+  the user" response with the list if several — Personal first, so an account that also has shared workspaces never
+  gets a resource created somewhere it didn't choose. List tools on an account with a Personal space list every
+  workspace instead of asking (reading creates nothing).
 The server stores no default (stateless). The model remembers it within the conversation.
 """
 from __future__ import annotations
@@ -43,6 +44,8 @@ async def _read(fn: Callable[..., Awaitable[T]], *args: Any) -> T:
 
 
 def _summary(workspaces: list[Workspace]) -> list[dict[str, Any]]:
+    """The candidate list for the user, their Personal space first."""
+    workspaces = sorted(workspaces, key=lambda w: not _personal([w]))
     return [{"workspace": w.namespace_name, "label": w.workspace_name,
              "personal": bool(_personal([w])),
              "member_role": w.member_role,
@@ -110,9 +113,6 @@ async def resolve(client: AsyncMeshive, workspace: str | None, *, required: bool
     if not required:
         return None
     workspaces = await _read(client.list_workspaces)
-    personal = _personal(workspaces)
-    if personal:
-        return personal
     if len(workspaces) == 1:
         return workspaces[0].namespace_name
     if not workspaces:
@@ -120,8 +120,9 @@ async def resolve(client: AsyncMeshive, workspace: str | None, *, required: bool
     return {
         "needs_input": NEEDS_WORKSPACE,
         "workspaces": _summary(workspaces),
-        "next_step": "The user has several workspaces. Ask which one to use and call again with its "
-                     "`workspace` id, or pass workspace='all' to search every workspace.",
+        "next_step": "The user has several workspaces (their Personal space is the one with `personal: true`). Ask "
+                     "which one to use and call again with its `workspace` id, or pass workspace='all' to search "
+                     "every workspace. Don't pick one for them.",
     }
 
 
@@ -139,19 +140,18 @@ async def resolve_many(client: AsyncMeshive, workspace: str | None, *, allow_all
     value = (workspace or "").strip()
     if value:
         one = value if _ID_RE.match(value) else _by_label(workspaces, value)
-    elif _personal(workspaces):
-        # With a Personal space the user always has somewhere to look, and their other workspaces may hold what they
-        # mean — list everything rather than only Personal (single-workspace tools pass allow_all=False and get Personal).
-        if allow_all and len(workspaces) > 1:
-            return WorkspaceTargets([w.namespace_name for w in workspaces], workspaces)
-        one = _personal(workspaces)
+    elif allow_all and len(workspaces) > 1 and _personal(workspaces):
+        # Reading creates nothing, and what the user means may be in any of their workspaces — list them all rather
+        # than asking. Tools that pass allow_all=False ask like `resolve`.
+        return WorkspaceTargets([w.namespace_name for w in workspaces], workspaces)
     elif len(workspaces) == 1:
         one = workspaces[0].namespace_name
     elif not workspaces:
         raise tool_error("no_workspace", "The user has no workspace.", _NO_WORKSPACE_STEP)
     else:
         return {"needs_input": NEEDS_WORKSPACE, "workspaces": _summary(workspaces),
-                "next_step": "Ask the user which workspace to use, then call again with its `workspace` id."}
+                "next_step": "Ask the user which workspace to use (their Personal space is the one with "
+                             "`personal: true`), then call again with its `workspace` id. Don't pick one for them."}
     return WorkspaceTargets([one], workspaces)
 
 
