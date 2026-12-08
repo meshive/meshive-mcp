@@ -261,3 +261,94 @@ async def test_guides_description_points_to_the_first_guide_and_the_full_rules(m
     tool = next(t for t in (await mcp_client.list_tools()).tools if t.name == "guides")
     assert "guide `meshive` unless that skill is loaded" in tool.description
     assert "`meshive-server-rules`" in tool.description
+
+
+# --- scripts/sync_guides.py --check against a throwaway plugin repository ---
+
+import os  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+import sys  # noqa: E402
+
+GIT_ENV = {**os.environ, "GIT_AUTHOR_NAME": "test", "GIT_AUTHOR_EMAIL": "test@example.com",
+           "GIT_COMMITTER_NAME": "test", "GIT_COMMITTER_EMAIL": "test@example.com",
+           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+MANIFEST = "plugins/claude/.claude-plugin/plugin.json"
+
+
+def _git(repo, *args):
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True,
+                          env=GIT_ENV).stdout.decode().strip()
+
+
+def _commit(repo, files, message):
+    for rel, text in files.items():
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(text)
+    _git(repo, "add", "--", *files)
+    _git(repo, "commit", "-q", "--no-gpg-sign", "-m", message)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def plugin_repo(tmp_path):
+    """A plugin repository on branch real, synced into a copy of the script that has its own guides folder."""
+    repo = tmp_path / "plugin"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _git(repo, "symbolic-ref", "HEAD", "refs/heads/real")
+    old = _commit(repo, {"README.md": "before skills\n", MANIFEST: '{"version": "0.1.1"}\n'}, "before skills")
+    _commit(repo, {"skills/demo/SKILL.md": "# Demo\n", "skills/demo/evals/a.eval.md": "eval\n",
+                   MANIFEST: '{"version": "0.2.0"}\n'}, "add skills")
+    script = tmp_path / "mcp" / "scripts" / "sync_guides.py"
+    script.parent.mkdir(parents=True)
+    shutil.copy(ROOT / "scripts" / "sync_guides.py", script)
+
+    def sync(*args, source=repo):
+        return subprocess.run([sys.executable, str(script), str(source), *args], capture_output=True, text=True,
+                              env=GIT_ENV)
+
+    assert sync("real").returncode == 0
+    return repo, sync, old
+
+
+def test_sync_check_passes_on_the_same_commit(plugin_repo):
+    _, sync, _ = plugin_repo
+    result = sync("real", "--check")
+    assert result.returncode == 0 and result.stderr == ""
+
+
+def test_sync_check_only_warns_when_a_new_commit_leaves_the_skills_alone(plugin_repo, tmp_path):
+    repo, sync, _ = plugin_repo
+    _commit(repo, {"README.md": "new listing text\n", "skills/demo/evals/a.eval.md": "new eval\n"}, "listing only")
+    result = sync("real", "--check")
+    assert result.returncode == 0, result.stderr
+    assert result.stderr.startswith("warning: source.json records commit") and "the files are the same" in result.stderr
+    clone = tmp_path / "clone"
+    _git(tmp_path, "clone", "--quiet", "--depth", "1", "--branch", "real", "--single-branch", repo.as_uri(), str(clone))
+    shallow = sync("origin/real", "--check", source=clone)
+    assert shallow.returncode == 0 and shallow.stderr.startswith("warning:"), shallow.stderr
+
+
+def test_sync_check_fails_when_a_skill_file_changes(plugin_repo):
+    repo, sync, _ = plugin_repo
+    _commit(repo, {"skills/demo/SKILL.md": "# Demo, changed\n"}, "change a skill")
+    result = sync("real", "--check")
+    assert result.returncode == 1 and "guides/skills differs" in result.stderr
+
+
+def test_sync_check_fails_when_the_plugin_version_changes(plugin_repo):
+    repo, sync, _ = plugin_repo
+    _commit(repo, {MANIFEST: '{"version": "0.2.1"}\n'}, "bump the version")
+    result = sync("real", "--check")
+    assert result.returncode == 1
+    assert "plugin_version '0.2.0', expected '0.2.1'" in result.stderr and "differs" not in result.stderr
+
+
+def test_sync_stops_cleanly_without_skills(plugin_repo):
+    _, sync, old = plugin_repo
+    for args in ((old, "--check"), (old,), ("no-such-ref", "--check")):
+        result = sync(*args)
+        assert result.returncode == 1 and "Traceback" not in result.stderr, result.stderr
+    assert f"No skills/ folder at {old}" in sync(old, "--check").stderr
+    assert "no-such-ref is not a commit" in sync("no-such-ref", "--check").stderr

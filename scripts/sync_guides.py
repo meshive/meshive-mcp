@@ -4,8 +4,9 @@
 Usage: python scripts/sync_guides.py <plugin-repo-path> <ref> [--check]
 
 The ref is resolved to a full commit SHA and the files are read from that commit, never from the working tree.
-Evals are left out. With --check, nothing is written: the exit code is 1 if the recorded copy differs from the
-commit it names (or from the commit <ref> resolves to).
+Evals are left out. With --check, nothing is written: the exit code is 1 if the copied files, the repository or the
+plugin version differ from the commit <ref> resolves to. A different commit with the same files only prints a
+warning, so a commit that changes nothing under skills/ doesn't fail the check.
 """
 
 import argparse
@@ -28,7 +29,10 @@ def git(repo: str, *args: str) -> bytes:
 
 
 def resolve(repo: str, ref: str) -> str:
-    sha = git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}").decode().strip()
+    try:
+        sha = git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}").decode().strip()
+    except subprocess.CalledProcessError:
+        raise SystemExit(f"{ref} is not a commit in {repo}") from None
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise SystemExit(f"{ref} did not resolve to a full commit SHA: {sha!r}")
     return sha
@@ -36,6 +40,8 @@ def resolve(repo: str, ref: str) -> str:
 
 def read_skills(repo: str, sha: str) -> dict[str, tuple[bytes, int]]:
     """Return {path relative to skills/: (content, mode)} for every file at the commit, evals excluded."""
+    if not git(repo, "ls-tree", "-d", "--name-only", sha, "skills").strip():
+        raise SystemExit(f"No skills/ folder at {sha}")
     archive = git(repo, "archive", "--format=tar", sha, "skills")
     files: dict[str, tuple[bytes, int]] = {}
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
@@ -52,7 +58,10 @@ def read_skills(repo: str, sha: str) -> dict[str, tuple[bytes, int]]:
 
 
 def plugin_version(repo: str, sha: str) -> str:
-    manifest = json.loads(git(repo, "show", f"{sha}:{PLUGIN_MANIFEST}"))
+    try:
+        manifest = json.loads(git(repo, "show", f"{sha}:{PLUGIN_MANIFEST}"))
+    except subprocess.CalledProcessError:
+        raise SystemExit(f"No {PLUGIN_MANIFEST} at {sha}") from None
     version = manifest["version"]
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise SystemExit(f"Unexpected plugin version {version!r}")
@@ -89,14 +98,18 @@ def main() -> int:
 
     if args.check:
         recorded = json.loads((GUIDES / "source.json").read_text(encoding="utf-8"))
-        problems = []
-        if recorded != source:
-            problems.append(f"source.json records {recorded}, expected {source}")
+        problems = [f"source.json records {key} {recorded.get(key)!r}, expected {source[key]!r}"
+                    for key in ("repository", "plugin_version") if recorded.get(key) != source[key]]
         if current_copy() != {rel: content for rel, (content, _) in files.items()}:
             problems.append("guides/skills differs from the files at the commit")
         for problem in problems:
             print(problem, file=sys.stderr)
-        return 1 if problems else 0
+        if problems:
+            return 1
+        if recorded.get("commit") != sha:
+            print(f"warning: source.json records commit {recorded.get('commit')}, {args.ref} is {sha}; "
+                  "the files are the same", file=sys.stderr)
+        return 0
 
     write(files, source)
     print(f"Copied {len(files)} files from {sha} (plugin {source['plugin_version']})")
