@@ -199,6 +199,24 @@ async def test_pod_history_lists_alerts_without_a_pod(mcp_client, fake, with_key
     assert _calls(fake, "list_pod_alerts")[-1][1] == (WS,) and one["workspace_name"] == "research"
 
 
+async def test_pod_history_omitted_workspace_with_personal_lists_every_workspace(mcp_client, fake, with_key,
+                                                                                 account_fake):
+    """Personal plus a shared workspace and no `workspace`: alerts of every workspace, not just the first listed."""
+    from conftest import _ws
+    from meshive.models import Workspace
+    personal = Workspace.from_dict({"namespaceName": "aaaaaaaaaaaaaaaa", "workspaceName": "Personal", "isPersonal": True})
+    previous = fake.get("setup")
+
+    def setup(inst):
+        if previous:
+            previous(inst)
+        inst.workspaces = [_ws(WS, "research"), personal]
+    fake["setup"] = setup
+    body = _payload(await mcp_client.call_tool("pod_history", {}))
+    assert _calls(fake, "list_pod_alerts")[-1][1] == (None,)
+    assert body["workspace"] == "all"
+
+
 async def test_pod_history_cursor_pages_alerts_locally(mcp_client, fake, with_key, account_fake):
     account_fake["alerts"] = [{**account_fake["alerts"][0], "id": i} for i in range(200)]
     body = _payload(await mcp_client.call_tool("pod_history", {"workspace": WS, "limit": 150}))

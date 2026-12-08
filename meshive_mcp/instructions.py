@@ -75,10 +75,10 @@ operations, give the user the returned console_url to review the operation and r
 `no_api_key`, `invalid_api_key` or `write_scope_required`, follow the tool's next_step.
 
 Workspaces: most resources live in a workspace. Every account has a Personal space (`personal: true` in the \
-workspaces list) — private to the user, with no members. If `workspace` is omitted, tools that act on one workspace \
-use Personal, and list tools list every workspace; to work in a shared workspace, pass its id. On a server without \
-Personal, an omitted `workspace` with several workspaces returns `needs_input: "workspace"` with the list — ask \
-the user, then call again. A user with none \
+workspaces list) — private to the user, with no members. If `workspace` is omitted and the user has only one \
+(a new account has only Personal), tools use it. With several, tools that act on one workspace return \
+`needs_input: "workspace"` with the list, Personal first — ask the user which to use, then call again; never pick \
+one for them. List tools with several list every workspace. A user with none \
 (`no_workspace`, or an empty `workspaces` list) can get one from create_workspace, which costs nothing by itself. A new \
 workspace's status is `creating` until it is `running`, and pods and tasks are refused before then: call the \
 `workspaces` tool with no arguments until it shows `running` before creating anything in it. `error`, or a \

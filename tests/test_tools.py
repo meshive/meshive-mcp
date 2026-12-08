@@ -227,18 +227,36 @@ async def test_workspace_needs_input(mcp_client, fake, with_key):
     assert body["workspaces"][1]["label"] == "prod"
 
 
-async def test_omitted_workspace_uses_personal(mcp_client, fake, with_key):
-    """Every account has a Personal space; leaving `workspace` out targets it instead of asking."""
+async def test_omitted_workspace_with_personal_and_shared_asks(mcp_client, fake, with_key):
+    """An account with a Personal space and a shared workspace is asked, Personal first; list tools list both."""
     from meshive.models import Workspace
     personal = Workspace.from_dict({"namespaceName": "aaaaaaaaaaaaaaaa", "workspaceName": "Personal", "isPersonal": True})
     from conftest import _ws
     fake["setup"] = lambda inst: setattr(inst, "workspaces", [_ws("0123456789abcdef", "research"), personal])
-    # list tools list every workspace
+    # list tools list every workspace (reading creates nothing)
     body = _payload(await mcp_client.call_tool("pods", {}))
     assert "needs_input" not in body
     calls = fake["last"].calls
     assert ("list_pods", ("aaaaaaaaaaaaaaaa",), {}) in calls and ("list_pods", ("0123456789abcdef",), {}) in calls
-    # single-workspace tools use Personal
+    # single-workspace tools ask instead of picking Personal, with Personal listed first
+    from meshive_mcp.workspace import resolve, resolve_many
+    asked = await resolve(fake["last"], None)
+    assert asked["needs_input"] == "workspace"
+    assert [(w["workspace"], w["personal"]) for w in asked["workspaces"]] == [
+        ("aaaaaaaaaaaaaaaa", True), ("0123456789abcdef", False)]
+    asked_many = await resolve_many(fake["last"], None, allow_all=False)
+    assert asked_many["needs_input"] == "workspace"
+    assert asked_many["workspaces"][0]["personal"] is True
+
+
+async def test_omitted_workspace_only_personal_uses_it(mcp_client, fake, with_key):
+    """A new account has only its Personal space: an omitted workspace is that one."""
+    from meshive.models import Workspace
+    personal = Workspace.from_dict({"namespaceName": "aaaaaaaaaaaaaaaa", "workspaceName": "Personal", "isPersonal": True})
+    fake["setup"] = lambda inst: setattr(inst, "workspaces", [personal])
+    body = _payload(await mcp_client.call_tool("pods", {}))
+    assert "needs_input" not in body
+    assert ("list_pods", ("aaaaaaaaaaaaaaaa",), {}) in fake["last"].calls
     from meshive_mcp.workspace import resolve
     assert await resolve(fake["last"], None) == "aaaaaaaaaaaaaaaa"
 
