@@ -13,6 +13,22 @@ pytestmark = pytest.mark.anyio
 pytest_plugins = ("oauth_case_fixtures",)
 
 
+def answers_anonymously(case):
+    """The published contract, written apart from the gate under test: calls declared public, and the `gpus` price
+    catalog (no rental type, demand or spot), which also answers without credentials."""
+    if case.scope == "public":
+        return True
+    rental = str(case.arguments.get("rental_type") or "demand").lower()
+    return case.tool == "gpus" and rental in {"demand", "spot"}
+
+
+def test_public_call_matches_the_published_contract():
+    cases = (*CASES, *VARIANTS)
+    for case in cases:
+        assert oauth.public_call(case.tool, case.arguments) is answers_anonymously(case), (case.tool, case.arguments)
+    assert {case.tool for case in cases if answers_anonymously(case)} == oauth.PUBLIC
+
+
 @pytest.mark.parametrize("case", (*CASES, *VARIANTS), ids=lambda c: c.tool)
 async def test_published_cases_enforce_scope_before_the_sdk(private, http, case):
     required = oauth.required_scope(case.tool, case.arguments)
@@ -21,7 +37,7 @@ async def test_published_cases_enforce_scope_before_the_sdk(private, http, case)
     if case.scope == "public":
         return
     for token, status in ((None, 401), ("mshoa_reader", 403) if "write" in required else ("mshoa_expired", 401)):
-        if token is None and oauth.public_call(case.tool, case.arguments):
+        if token is None and answers_anonymously(case):
             continue  # This variant also has an anonymous result.
         r = await http.post("/mcp", headers={**HEADERS, **({"Authorization": "Bearer " + token} if token else {})},
                             json=_rpc("tools/call", {"name": case.tool, "arguments": case.arguments}))
