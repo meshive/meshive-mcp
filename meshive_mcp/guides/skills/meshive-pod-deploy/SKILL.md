@@ -10,6 +10,8 @@ metadata:
 
 Create a pod that the user has seen priced and agreed to, then confirm it came up. A pod bills every hour it runs, so nothing is created before an explicit yes.
 
+**First, check your tool list for `create_pod` and `estimate_pod`.** If either is missing, say so plainly now (not as a capacity or price problem) and follow "When a tool is missing". If a `guides` tool is listed and you have not read guide `meshive-server-rules` this session, read it before the first write.
+
 ## Tools
 
 | Tool | Use |
@@ -34,7 +36,7 @@ Create a pod that the user has seen priced and agreed to, then confirm it came u
 
 ## When a tool is missing
 
-If a tool is not in your list (the client may hide some tools of a large server, or the key may lack write permission), say so. With a shell, use the matching `meshive` CLI command (`gpus`, `templates`, `pod-create`, `pods`, `pod`, `logs`, `asset-upload`, `assets`, `storages`, `storage-create`); without one, point the user to the console (https://console.meshive.ai). Never invent results or claim a pod was created.
+If a tool is not in your list (the client may hide some tools of a large server, or the key may lack write permission), say so. With a shell, use the matching `meshive` CLI command (`gpus`, `templates`, `pod-create`, `pods`, `pod`, `logs`, `asset-upload`, `assets`, `storages`, `storage-create`; `meshive pod-create` for a missing `create_pod`); without one, point the user to the console (https://console.meshive.ai). Never invent results or claim a pod was created.
 
 ## Steps
 
