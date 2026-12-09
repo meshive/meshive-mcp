@@ -8,7 +8,7 @@ metadata:
 
 # Meshive pod doctor
 
-Find out why a pod is not working by reading its state, logs and history, name the cause with evidence, and fix it only when the user asks. Never restart, edit or delete a pod just because something looks wrong.
+Find out why a pod is not working by reading its state, logs and history, name the cause with evidence, and fix it only when the user asks. Never restart, edit or delete a pod just because something looks wrong. If a `guides` tool is listed and you have not read guide `meshive-server-rules` this session, read it before the first write.
 
 ## Tools
 
