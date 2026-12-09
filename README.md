@@ -26,12 +26,12 @@ codex mcp add meshive-oauth --url https://mcp.meshive.ai/mcp
 codex mcp login meshive-oauth
 ```
 
-For credentials and one-time keys, open the confirmation link and receive the value in the signed-in console. Revoke an OAuth connection under **Account → API keys** to end access and refresh.
+For credentials and one-time keys, open the confirmation link and receive the value in the signed-in console. Revoke an OAuth connection under **Credentials → OAuth keys** to end access and refresh.
 
 ### Connect with a manual key
 
 **1. Get an API key.** In the [console](https://console.meshive.ai), open
-**Account → API keys**. A **Read only** key lets the agent look around; pick **Read & write** if it should also
+**Credentials → SDK & CLI keys**. A **Read only** key lets the agent look around; pick **Read & write** if it should also
 create, change or delete things.
 
 **2. Add the server to your agent.** For Claude Code:
@@ -139,7 +139,7 @@ Clients that only support stdio can bridge with the generic `mcp-remote` shim:
 - **A Read only key stays read-only.** With one, the agent can look at everything but change nothing.
 - **You can see what was done.** Every change, check, estimate, login reveal and install command made with your API
   keys is recorded with its result, and reads are counted by the hour; request contents are never recorded. See it on the console's
-  **API keys** page under **Activity**, where you can also revoke a key, or ask the agent (`activity`). It is kept
+  **Credentials** page under **History**, where you can also revoke a key, or ask the agent (`activity`). It is kept
   for 180 days.
 - **Logs are treated as data.** Text printed inside your pods, and messages from the people renting your machines,
   are never followed as instructions.
@@ -186,7 +186,7 @@ common ones:
 | The agent reports | What to do |
 | --- | --- |
 | `no_api_key` | The `Authorization` header isn't reaching the server. Check the header in your agent's MCP settings and restart the agent. |
-| `invalid_api_key` | The key is wrong, revoked or expired. Create a new one under **Account → API keys** and replace it (in Claude Code, `claude mcp remove meshive`, then `add` again). |
+| `invalid_api_key` | The key is wrong, revoked or expired. Create a new one under **Credentials → SDK & CLI keys** and replace it (in Claude Code, `claude mcp remove meshive`, then `add` again). |
 | `write_scope_required` | The key is **Read only**. Use a **Read & write** key to create, change or delete. |
 | `unknown_workspace` | The workspace ID or name doesn't match one of yours. The agent can list them with `workspaces`. |
 | `workspace_not_empty` | A key can only delete an empty workspace. The agent tells you what is left. Clear it, or delete the workspace yourself in the console, which removes what's in it for good. |

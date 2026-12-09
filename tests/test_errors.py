@@ -359,3 +359,10 @@ def test_host_refusals_carry_their_own_retry_advice():
 
     assert {"insufficient_notice", "maintenance_overlap", "recipient_not_allowed", "message_rejected", "listing_refused",
             "port_check_cooldown", "delete_in_progress", "maintenance_state"} <= _OWN_RETRY_ADVICE_CODES
+
+
+def test_key_next_steps_name_the_credentials_page():
+    from meshive_mcp.errors import NEXT_STEP_INVALID_KEY, NEXT_STEP_NO_KEY, NEXT_STEP_WRITE_SCOPE
+    for step in (NEXT_STEP_NO_KEY, NEXT_STEP_INVALID_KEY, NEXT_STEP_WRITE_SCOPE):
+        assert "https://console.meshive.ai, Credentials > SDK & CLI keys" in step
+        assert "Account > API keys" not in step
