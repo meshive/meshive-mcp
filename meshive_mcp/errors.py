@@ -33,7 +33,7 @@ except ImportError:     # an SDK without it reports the failure as a phase in th
 
 CONSOLE_URL = "https://console.meshive.ai"
 
-KEYS_PAGE = f"{CONSOLE_URL}, Account > API keys"
+KEYS_PAGE = f"{CONSOLE_URL}, Credentials > SDK & CLI keys"
 # How to swap keys — keys expire (write keys default to 30 days), and Claude Code's `mcp add` rejects a name that already exists.
 REPLACE_KEY = ("replace the old key in this MCP server's configuration (in Claude Code, run "
                "`claude mcp remove meshive` first, then add it again)")

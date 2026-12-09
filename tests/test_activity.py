@@ -108,7 +108,8 @@ async def test_a_server_without_the_activity_log_points_to_the_console(mcp_clien
     result = await mcp_client.call_tool("activity", {})
     body = _payload(result)
     assert result.is_error and body["code"] == "not_found"
-    assert "API keys page" in body["next_step"] and "Activity" in body["next_step"]
+    assert "Credentials page" in body["next_step"] and "History" in body["next_step"]
+    assert "API keys page" not in body["next_step"]
     assert "Verify the identifier" not in body["next_step"]
 
 
@@ -129,7 +130,7 @@ async def test_activity_description_says_what_is_and_is_not_recorded(mcp_client)
     assert "including the one this agent uses" in desc and "with its result" in desc
     assert "Request contents are never recorded" in desc and "hourly counts" in desc
     assert "180 days" in desc and "`key_id`" in desc and "revoke the key in the console" in desc
-    assert "API keys page" in desc and "Activity" in desc
+    assert "Credentials page" in desc and "History" in desc and "API keys page" not in desc
     assert "`outcome` keeps one result" in desc and '"machine." for every machine action' in desc
     # The same words as the SDK's ActivityEvent and the changelog.
     assert "`operation_id` is set only for writes the server deduplicates (null otherwise)" in desc

@@ -24,6 +24,10 @@ The server instructions now follow their spending rules with a `Guides:` section
 clients cut long instructions: the first three rule sections now fit within 2,048 characters and the part kept within
 4,096, and `meshive-server-rules` returns the full text to clients that cut it.
 
+Key errors (`invalid_api_key`, a missing key, a key without write scope) and the `activity` tool point to where the
+console keeps keys now: **Credentials → SDK & CLI keys**, with each key tab's activity under **History**. The README
+says the same, and that OAuth connections are revoked under **Credentials → OAuth keys**.
+
 Tool names and arguments are unchanged except the new `guides` tool. Built on the `meshive` Python SDK 1.12, as before.
 
 ## v1.13.0
