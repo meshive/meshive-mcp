@@ -55,4 +55,4 @@ Follow the installed skill for the procedure. For tool names, arguments and beha
 
 ## Without the plugin
 
-A client that only connects the MCP server has no installed skills. Call `guides()`, read `meshive`, then read only the guide the task needs (for example `meshive-pod-doctor`), in that order.
+A client that only connects the MCP server has no installed skills. Call `guides()`, read `meshive`, then read the routed guide (for example `meshive-pod-deploy` to create a pod) and, before the first write, `meshive-server-rules`. Do this before calling any Meshive tool other than `guides` and `workspaces`.
