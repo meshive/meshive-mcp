@@ -76,14 +76,20 @@ Ask the user to create an API key in the console (**Credentials › SDK & CLI ke
 
 First ask the user to pause or stop whatever in their pod writes to `/workspace` (a training run, a notebook kernel, the app). The user does that; you don't stop the pod. If the writer is the container's main process (such as the app the pod's start command runs), stopping it may restart the container: ask the user to pause the work inside the app instead, or to accept a restart and run the packing afterwards. A file that changes while it is packed stops the run (see "If it stops").
 
-**Over SSH**, when `runpodctl ssh info` shows full SSH: a public IP with port 22 exposed. Runpod's proxied basic SSH has fewer features; if the command fails over it, use the web terminal. The user puts the key in the environment your shell commands run in, for example by starting you from a terminal where they ran `read -rs MESHIVE_MIGRATE_KEY && export MESHIVE_MIGRATE_KEY`. Check it with `[ -n "$MESHIVE_MIGRATE_KEY" ] && echo set`, never by printing it. Then send the key line first and the script after it:
+**Over SSH**, when `runpodctl ssh info` shows full SSH: a public IP with port 22 exposed. Runpod's proxied basic SSH has fewer features; if the command fails over it, use the web terminal. The user puts the key in the environment your shell commands run in, for example by starting you from a terminal where they ran `read -rs MESHIVE_MIGRATE_KEY && export MESHIVE_MIGRATE_KEY`. Check it with `[ -n "$MESHIVE_MIGRATE_KEY" ] && echo set`, never by printing it. Then send the key line first and the script after it. The script is saved on the source and runs there on its own, so a dropped SSH connection doesn't stop the upload; the key stays in that run's environment only:
 
 ```bash
 { printf '%s\n' "$MESHIVE_MIGRATE_KEY"; cat <skill folder>/scripts/pack_workspace.sh; } |
-  ssh -T -p <port> -i <key-path> <user>@<host> 'read -r MESHIVE_API_KEY && export MESHIVE_API_KEY && bash -s -- /workspace <workspace> <prefix>'
+  ssh -T -p <port> -i <key-path> <user>@<host> 'read -r MESHIVE_API_KEY && export MESHIVE_API_KEY && cat > /tmp/mshv-pack.sh || exit 1; nohup setsid sh -c "bash /tmp/mshv-pack.sh /workspace <workspace> <prefix> > /tmp/mshv-<prefix>.out 2> /tmp/mshv-<prefix>.err; echo \$? > /tmp/mshv-<prefix>.status" < /dev/null > /dev/null 2>&1 & echo started'
 ```
 
-The run lasts as long as the uploads, so start it in the background if your shell has a time limit, and keep its output. The script stops at the first part whose upload or progress message fails, so after a dropped connection it finishes the upload it is on, stops and removes its folder. It lists the ids uploaded so far on stderr only if stderr still works, so after a drop you won't see them. Before running it again, check that no run is still going (`ls -d /tmp/mshv.*` on the source; a run that ended removes its own folder), then look in `assets` for `<prefix>-part-*` and `<prefix>-manifest`. The script can't resume, so with the user's yes delete those with `delete_asset` before a new run with a new prefix, rather than leaving duplicates that are billed.
+Copy it as written: the `|| exit 1;` before `nohup` keeps only the run in the background. If it doesn't print `started`, or `setsid` is missing, nothing ran: tell the user. The run lasts as long as the uploads. Every few minutes, check it with a short command and tell the user where it is:
+
+```bash
+ssh -T -p <port> -i <key-path> <user>@<host> 'cat /tmp/mshv-<prefix>.status 2>/dev/null || echo running; tail -n 3 /tmp/mshv-<prefix>.err'
+```
+
+When the status file holds a number, the run has ended with that exit status: read the ids with `cat /tmp/mshv-<prefix>.out`, the progress and errors in the `.err` file, then remove `/tmp/mshv-pack.sh` and the three `/tmp/mshv-<prefix>.*` files. Before running it again, check that no run is still going (no status file yet, or `ls -d /tmp/mshv.*` on the source; a run that ended removes its own folder), then look in `assets` for `<prefix>-part-*` and `<prefix>-manifest`. The script can't resume, so with the user's yes delete those with `delete_asset` before a new run with a new prefix, rather than leaving duplicates that are billed.
 
 **In the web terminal** (Runpod's **Connect** tab), or when you have no shell, the user pastes two things. First this block, with the whole script in place of the placeholder line; it only writes the script to a file:
 
