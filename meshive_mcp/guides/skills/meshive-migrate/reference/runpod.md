@@ -49,7 +49,7 @@ df -h /tmp
 
 ## Moving volume data
 
-1. Pack and upload on the source pod (the script).
+1. Pack and upload on the source pod (the script), leaving out the public models to download again ("Public models").
 2. Create the receiving pod with the parts as input assets.
 3. Unpack.
 4. Verify.
@@ -58,13 +58,13 @@ df -h /tmp
 
 ### What the script does
 
-`scripts/pack_workspace.sh <source-dir> <meshive-workspace> <asset-name-prefix> [part-size, default 20G]` runs where the data is and only reads `<source-dir>`:
+`scripts/pack_workspace.sh <source-dir> <meshive-workspace> <asset-name-prefix> [part-size, default 20G [skip-path ...]]` runs where the data is and only reads `<source-dir>`:
 
 1. **Free space.** It stops with exit status 3 unless the temporary folder (under `$TMPDIR`, default `/tmp`, outside the source) has the part size plus 1 GiB free: 21 GiB at the default.
 2. **Temporary CLI.** It installs the `meshive` CLI into a Python venv in that folder, or with `pip install --target` when the image has no venv. Nothing is installed into the system.
-3. **Manifest.** `mshv-manifest.sha256` holds the SHA-256 of every file; `mshv-tree.txt` lists every folder and symbolic link with its target.
+3. **Manifest.** `mshv-manifest.sha256` holds the SHA-256 of every file; `mshv-tree.txt` lists every folder and symbolic link with its target. Each skip path (a file or folder relative to `<source-dir>`) stays out of the parts and of these two lists; the checksums of its files go to `mshv-skipped.sha256`.
 4. **Key.** It reads `MESHIVE_API_KEY` from the environment, or asks on the terminal without echo. It never takes the key as an argument or writes it to a file.
-5. **Parts.** `tar` streams the folder into `split --filter`, so only one part is on disk at a time. Each part is uploaded as asset `<prefix>-part-000`, `-001` and so on, then deleted; the manifest becomes asset `<prefix>-manifest`.
+5. **Parts.** `tar` streams the folder into `split --filter`, so only one part is on disk at a time. Each part is uploaded as asset `<prefix>-part-000`, `-001` and so on, then deleted; the manifest becomes asset `<prefix>-manifest`. While a part uploads, the `meshive` CLI writes `Uploaded 2.10 of 6.80 GiB (30%), 7.8 MiB/s` to stderr every 30 seconds (meshive 1.13 and later).
 
 It prints the asset ids on stdout, one per line, the parts in order and the manifest last, and removes its temporary folder when it ends or fails. It needs bash, GNU coreutils and findutils, tar and Python 3.10 or newer. Pick a prefix no other asset uses, such as `rp-<pod-id>`: a name that is taken gets a `-2` suffix.
 
@@ -72,24 +72,30 @@ It prints the asset ids on stdout, one per line, the parts in order and the mani
 
 Ask the user to create an API key in the console (**Credentials › SDK & CLI keys**), **Read & write**, expiring after 1 day. It must reach the source only through an environment variable: never in chat, in a file, or as a command argument.
 
+With a shell, the key has to be in the environment your commands run in. Check it with `[ -n "$MESHIVE_MIGRATE_KEY" ] && echo set`, never by printing it. If it isn't set, give the user one way: end this session, run `read -rs MESHIVE_MIGRATE_KEY && export MESHIVE_MIGRATE_KEY` in their own terminal (it waits, silently, for the key and Enter), and start you again from that terminal in this conversation (Claude Code: `claude --continue`). Don't suggest a `!` command for it: that shell ends with the command, so the variable is gone, and the line lands in the transcript. Don't hand the user an SSH command to run the script either: in the foreground a dropped connection stops the upload.
+
 ### Run the script
 
 First ask the user to pause or stop whatever in their pod writes to `/workspace` (a training run, a notebook kernel, the app). The user does that; you don't stop the pod. If the writer is the container's main process (such as the app the pod's start command runs), stopping it may restart the container: ask the user to pause the work inside the app instead, or to accept a restart and run the packing afterwards. A file that changes while it is packed stops the run (see "If it stops").
 
-**Over SSH**, when `runpodctl ssh info` shows full SSH: a public IP with port 22 exposed. Runpod's proxied basic SSH has fewer features; if the command fails over it, use the web terminal. The user puts the key in the environment your shell commands run in, for example by starting you from a terminal where they ran `read -rs MESHIVE_MIGRATE_KEY && export MESHIVE_MIGRATE_KEY`. Check it with `[ -n "$MESHIVE_MIGRATE_KEY" ] && echo set`, never by printing it. Then send the key line first and the script after it. The script is saved on the source and runs there on its own, so a dropped SSH connection doesn't stop the upload; the key stays in that run's environment only:
+**Over SSH**, when `runpodctl ssh info` shows full SSH: a public IP with port 22 exposed. Runpod's proxied basic SSH has fewer features; if the command fails over it, use the web terminal. With the key in your environment ("The key"), send the key line first and the script after it. The script is saved on the source and runs there on its own, so a dropped SSH connection doesn't stop the upload; the key stays in that run's environment only:
 
 ```bash
 { printf '%s\n' "$MESHIVE_MIGRATE_KEY"; cat <skill folder>/scripts/pack_workspace.sh; } |
-  ssh -T -p <port> -i <key-path> <user>@<host> 'read -r MESHIVE_API_KEY && export MESHIVE_API_KEY && cat > /tmp/mshv-pack.sh || exit 1; nohup setsid sh -c "bash /tmp/mshv-pack.sh /workspace <workspace> <prefix> > /tmp/mshv-<prefix>.out 2> /tmp/mshv-<prefix>.err; echo \$? > /tmp/mshv-<prefix>.status" < /dev/null > /dev/null 2>&1 & echo started'
+  ssh -T -p <port> -i <key-path> <user>@<host> 'read -r MESHIVE_API_KEY && export MESHIVE_API_KEY && cat > /tmp/mshv-pack.sh || exit 1; nohup setsid sh -c "bash /tmp/mshv-pack.sh /workspace <workspace> <prefix> 20G <skip-path> ... > /tmp/mshv-<prefix>.out 2> /tmp/mshv-<prefix>.err; echo \$? > /tmp/mshv-<prefix>.status" < /dev/null > /dev/null 2>&1 & echo started'
 ```
 
-Copy it as written: the `|| exit 1;` before `nohup` keeps only the run in the background. If it doesn't print `started`, or `setsid` is missing, nothing ran: tell the user. The run lasts as long as the uploads. Every few minutes, check it with a short command and tell the user where it is:
+Copy it as written: the `|| exit 1;` before `nohup` keeps only the run in the background. Leave out `20G <skip-path> ...` when nothing is skipped; a skip path with spaces goes in single quotes. If it doesn't print `started`, or `setsid` is missing, nothing ran: tell the user. The run lasts as long as the uploads. Check it about every 3 minutes, not in one long wait (in Claude Code, a background `sleep 180`, then this), and each time tell the user the last `Uploaded … (N%), … /s` line and the time left it implies; before the first such line, how long it has run and which part is going:
 
 ```bash
 ssh -T -p <port> -i <key-path> <user>@<host> 'cat /tmp/mshv-<prefix>.status 2>/dev/null || echo running; tail -n 3 /tmp/mshv-<prefix>.err'
 ```
 
 When the status file holds a number, the run has ended with that exit status: read the ids with `cat /tmp/mshv-<prefix>.out`, the progress and errors in the `.err` file, then remove `/tmp/mshv-pack.sh` and the three `/tmp/mshv-<prefix>.*` files. Before running it again, check that no run is still going (no status file yet, or `ls -d /tmp/mshv.*` on the source; a run that ended removes its own folder), then look in `assets` for `<prefix>-part-*` and `<prefix>-manifest`. The script can't resume, so with the user's yes delete those with `delete_asset` before a new run with a new prefix, rather than leaving duplicates that are billed.
+
+### Without a shell
+
+Do the inventory, mapping and plan with the Meshive tools. The first reply to a data-move request must contain, in the reply text itself (never a local file), the web terminal block below with the script from `guides(guide_id="meshive-migrate/scripts/pack_workspace.sh")`, ending with the `MSHV_EOF` line, then the run line with `/workspace`, the workspace and a prefix. Mark it "run only after you agree to the plan's costs (uploaded parts bill per GiB-month until deleted) and pause what writes to /workspace". Pod details and the plan come in that reply or after it, never before the block. The user runs it and pastes back the printed asset ids; continue from those. Never ask for the API key in chat.
 
 **In the web terminal** (Runpod's **Connect** tab), or when you have no shell, the user pastes two things. First this block, with the whole script in place of the placeholder line; it only writes the script to a file:
 
@@ -104,6 +110,8 @@ Then this line on its own. The script asks for the key without echo; the user pa
 ```bash
 bash /tmp/mshv-pack.sh /workspace <workspace> <prefix>
 ```
+
+With public models to skip, add `20G` and the skip paths to that line.
 
 **If it stops:** exit status 3 means too little free space. The message names the largest part size that fits (free space minus 1 GiB, in whole GiB), for example `rerun with part size 12G`, or says that even 1G doesn't fit. Show that to the user and ask before running again with it: smaller parts mean more assets to attach. The other way is `TMPDIR` set to a folder on another disk outside the data. Never delete or move the user's files to make room. Exit status 2 is a wrong argument or a missing key; 1 is anything else, with the error above it. Assets it uploaded before failing are listed on stderr; `assets` shows them by name. A new run starts over with a new prefix.
 
@@ -148,9 +156,15 @@ It passed only when `exit_code` is 0 and the output ends with `verified`. Report
 
 The check needs GNU `find` (`-printf`), `sha256sum` and `diff` in the receiving image. On a Busybox or Alpine image, install `coreutils`, `findutils` and `diffutils` first, or tell the user the check can't run in that image.
 
+When the run skipped public models, download them now ("Public models") and check them too; the data has moved only when this passes as well:
+
+```bash
+cd /workspace && sha256sum -c --quiet /inputs/<prefix>-manifest/mshv-skipped.sha256 && echo verified
+```
+
 ### Restore the start command
 
-Read each part's and the manifest's `connection_id` with `pods(pod=..., include_assets=true)`. Then `update_pod(pod=..., command=..., remove_input_assets=[...], confirm=false)`: `command=""` returns to the template's command (the image's own ENTRYPOINT and CMD when the template sets none); otherwise pass the whole original command. After a yes, call it with `confirm=true` and the `operation_id`. The pod restarts and keeps its volume. Then `pods` until `running`, `logs`, and a request the app answers, such as `curl` inside the pod against `http://localhost:<port>` with `run_command`.
+Read each part's and the manifest's `connection_id` with `pods(pod=..., include_assets=true)`. Then `update_pod(pod=..., command=..., remove_input_assets=[...], confirm=false)`: `command=""` returns to the template's command (the image's own ENTRYPOINT and CMD when the template sets none); otherwise pass the whole original command. After a yes, call it with `confirm=true` and the `operation_id`. The pod restarts and keeps its volume. Then `pods` until `running`, `logs`, and one real job the app does, such as an inference request or a generation sent with `curl` inside the pod against `http://localhost:<port>` with `run_command`. A page that answers 200 is not enough.
 
 ### Clean up
 
@@ -158,6 +172,19 @@ Read each part's and the manifest's `connection_id` with `pods(pod=..., include_
 - The user deletes the key in the console or lets it expire after a day.
 - After the restore and the user's yes: `delete_asset(asset=...)` for each part and the manifest, each previewed with `confirm=false`. It fails while a pod still uses the asset.
 - Runpod resources stay as they are.
+
+## Public models
+
+Download a model again on Meshive, instead of uploading it, only when its exact source is known and it is public:
+
+- A Hugging Face cache folder `models--<org>--<name>` whose `snapshots/<commit>` the app uses: the repo `<org>/<name>` at that commit. Skip only its `blobs` folder; the snapshot links and refs travel in the parts.
+- A file whose URL the source records, such as the model list of a Vast.ai provisioning script.
+
+Private, gated or unknown files are copied. List both groups with their sizes in the plan; the user may choose a full copy.
+
+1. Pass them to the script as skip paths relative to the source folder, for example `20G hf/models--Qwen--Qwen2.5-1.5B-Instruct/blobs ComfyUI/models/checkpoints/model.safetensors`.
+2. After the unpack, download them in the receiving pod to the same paths, in the background with `run_command`: `hf download <org>/<name> --revision <commit> --cache-dir <cache folder>` (`huggingface-cli download` on older images), or `curl -fL -o <path> '<url>'`.
+3. Check them against `mshv-skipped.sha256` (Verify). A file that fails, a download that needs a token, or an image without these tools: copy those files instead, with another run of the script on that folder and a new prefix.
 
 ## Data that isn't on a running pod
 

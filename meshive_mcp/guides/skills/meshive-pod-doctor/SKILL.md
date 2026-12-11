@@ -3,7 +3,7 @@ name: meshive-pod-doctor
 description: Diagnose a Meshive pod that is stuck, failing, unreachable, or behaving oddly (image pull errors, pod waiting for a machine, 401 from a port, app not reachable, start command ignored, disk full, GPU not visible). Use before changing or deleting anything; diagnosis is read-only and fixes happen only when the user asks.
 license: Apache-2.0
 metadata:
-  version: "0.2.1"
+  version: "0.2.2"
 ---
 
 # Meshive pod doctor
