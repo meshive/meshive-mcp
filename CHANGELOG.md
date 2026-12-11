@@ -3,6 +3,15 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
+## v1.14.1
+
+`export_asset`, `save_template`, `cancel_inference_request` and `roll_inference_key` are now marked destructive
+(`destructiveHint`), so clients can ask before running them: an export overwrites objects with the same names in the
+bucket folder, saving a template replaces its settings, cancelling stops a running request, and rolling a key ends
+the old value. What the tools do is unchanged.
+
+Tool names and arguments are unchanged. Built on the `meshive` Python SDK 1.12, as before.
+
 ## v1.14.0
 
 `host_install_command` reports the server's refusals with their own error codes instead of `invalid_request`, whose
