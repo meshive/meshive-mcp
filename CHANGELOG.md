@@ -3,6 +3,16 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
+## v1.14.3
+
+The `meshive-migrate` guide from `guides` matches the Meshive plugin 0.2.2. Before it packs data, the agent checks
+that the migration key is in its environment and gives one way to set it; while the upload runs it reports progress
+about every 3 minutes; public models with an exact source are downloaded again on Meshive and checked against the
+source's checksums instead of being uploaded. A new guide, `meshive-migrate/comfyui`, maps a Runpod or Vast.ai
+ComfyUI to Meshive's official ComfyUI template.
+
+Tool names and arguments are unchanged. Built on the `meshive` Python SDK 1.12, as before.
+
 ## v1.14.2
 
 The `meshive-migrate` guide from `guides` matches the Meshive plugin 0.2.1: when an agent packs and uploads data
