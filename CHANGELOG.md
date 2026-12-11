@@ -3,6 +3,14 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
+## v1.14.2
+
+The `meshive-migrate` guide from `guides` matches the Meshive plugin 0.2.1: when an agent packs and uploads data
+over SSH, the upload runs on the source machine on its own, so a dropped SSH connection no longer stops it, and the
+agent checks on it every few minutes and cleans up its temporary files when it ends.
+
+Tool names and arguments are unchanged. Built on the `meshive` Python SDK 1.12, as before.
+
 ## v1.14.1
 
 `export_asset`, `save_template`, `cancel_inference_request` and `roll_inference_key` are now marked destructive
