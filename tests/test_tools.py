@@ -35,13 +35,14 @@ NOT_IDEMPOTENT = {"create_pod", "create_storage", "deploy_serving", "submit_task
 READ_TOOLS |= {"buckets", "asset_files"}
 WRITE_TOOLS |= {"export_asset"}
 NOT_IDEMPOTENT |= {"export_asset"}
+DESTRUCTIVE |= {"export_asset"}
 # Assets in an existing pod.
 WRITE_TOOLS |= {"add_pod_asset", "remove_pod_asset"}
 DESTRUCTIVE |= {"remove_pod_asset"}
 NOT_IDEMPOTENT |= {"add_pod_asset"}
 # Custom pod templates.
 WRITE_TOOLS |= {"save_template", "delete_template"}
-DESTRUCTIVE |= {"delete_template"}
+DESTRUCTIVE |= {"delete_template", "save_template"}
 # Deleting finished tasks and stopping a task's output upload.
 WRITE_TOOLS |= {"delete_tasks", "cancel_task_upload"}
 DESTRUCTIVE |= {"delete_tasks", "cancel_task_upload"}
@@ -50,7 +51,7 @@ DESTRUCTIVE |= {"delete_tasks", "cancel_task_upload"}
 READ_TOOLS |= {"inference_requests", "webhooks", "inference_keys"}
 WRITE_TOOLS |= {"cancel_inference_request", "save_webhook", "delete_webhook", "create_inference_key",
                 "roll_inference_key", "revoke_inference_key"}
-DESTRUCTIVE |= {"delete_webhook", "revoke_inference_key"}
+DESTRUCTIVE |= {"delete_webhook", "revoke_inference_key", "cancel_inference_request", "roll_inference_key"}
 NOT_IDEMPOTENT |= {"save_webhook", "create_inference_key", "roll_inference_key"}
 # Saved credentials and where task outputs go by default. A deleted token, key or login can't be brought back.
 WRITE_TOOLS |= {"delete_credential", "set_default_output_bucket"}

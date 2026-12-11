@@ -21,7 +21,7 @@ from ..serialize import normalize_number, to_dict
 from ..workspace import in_workspace, needs_input, resolve, resolve_many, resolve_pod
 from ..errors import (NEXT_STEP_ASSET_FROZEN, NEXT_STEP_ASSET_IN_USE, NEXT_STEP_WHOLE_ASSET, asset_write_error,
                       invalid_argument, tool_error)
-from ._common import CREATE, DESTRUCTIVE, MUTATE, READ_ONLY, call, meshive_tool, preview
+from ._common import CREATE, DESTRUCTIVE, DESTRUCTIVE_NON_IDEMPOTENT, MUTATE, READ_ONLY, call, meshive_tool, preview
 from .buckets import decode_bucket_cursor, encode_bucket_cursor
 
 _LINKS_NOTE = ("These links are temporary and work for anyone who has one until they expire. Give them only to the "
@@ -775,7 +775,7 @@ def register(server: MCPServer) -> None:
             out["note"] += " " + _PICKLE_UNCHECKED_NOTE
         return out
 
-    @meshive_tool(server, "export_asset", title="Export Asset", annotations=CREATE)
+    @meshive_tool(server, "export_asset", title="Export Asset", annotations=DESTRUCTIVE_NON_IDEMPOTENT)
     async def export_asset(
             ctx: Context[Any, Any],
             asset: Annotated[str, Field(description='The "asset_..." id from the assets tool.')],

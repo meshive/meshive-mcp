@@ -16,7 +16,7 @@ from ..client import meshive_client
 from ..errors import invalid_argument, tool_error
 from ..serialize import to_dict
 from ..workspace import needs_input, resolve_many
-from ._common import DESTRUCTIVE, MUTATE, call, meshive_tool, preview
+from ._common import DESTRUCTIVE, call, meshive_tool, preview
 from .templates import template_call
 
 _REPLACES = ("read templates(template=id) first (its items can be passed back as they are); this list replaces the "
@@ -140,7 +140,7 @@ def _ports_by_access(template: Any) -> tuple[list[int], list[int]]:
 
 
 def register(server: MCPServer) -> None:
-    @meshive_tool(server, "save_template", title="Save Custom Template", annotations=MUTATE, arg_docs={
+    @meshive_tool(server, "save_template", title="Save Custom Template", annotations=DESTRUCTIVE, arg_docs={
         "description": "The template's description.",
     })
     async def save_template(
