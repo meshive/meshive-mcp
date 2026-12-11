@@ -24,7 +24,7 @@ from ..errors import invalid_argument, tool_error
 from ..paging import paginate
 from ..serialize import to_dict
 from ..workspace import needs_input, resolve_many
-from ._common import DESTRUCTIVE, MUTATE, READ_ONLY, REVEAL, call, meshive_tool, preview
+from ._common import DESTRUCTIVE, DESTRUCTIVE_NON_IDEMPOTENT, READ_ONLY, REVEAL, call, meshive_tool, preview
 from .write_endpoints import _issue
 
 _RequestId = Annotated[str, Field(description="The request's `request_id` (req_...) from inference_requests.")]
@@ -263,7 +263,7 @@ def register(server: MCPServer) -> None:
             page["note"] = " ".join(notes)
         return page
 
-    @meshive_tool(server, "cancel_inference_request", title="Cancel Inference Request", annotations=MUTATE)
+    @meshive_tool(server, "cancel_inference_request", title="Cancel Inference Request", annotations=DESTRUCTIVE)
     async def cancel_inference_request(ctx: Context[Any, Any], request_id: _RequestId,
                                        operation_id: str | None = None) -> dict[str, Any]:
         """Cancel a queued inference request (`request_id` from inference_requests), when the user asks. Nothing ran, so nothing is billed for it and the credit held for it is refunded. It needs no confirmation: it spends nothing and deletes nothing.
@@ -347,7 +347,7 @@ def register(server: MCPServer) -> None:
                             + _KEY_USE)
         return out
 
-    @meshive_tool(server, "roll_inference_key", title="Roll Inference Key", annotations=REVEAL,
+    @meshive_tool(server, "roll_inference_key", title="Roll Inference Key", annotations=DESTRUCTIVE_NON_IDEMPOTENT,
                   operation_record=False)
     async def roll_inference_key(ctx: Context[Any, Any], key_id: _KeyId, workspace: str | None = None,
                                  confirm: bool = False, operation_id: str | None = None) -> dict[str, Any]:
