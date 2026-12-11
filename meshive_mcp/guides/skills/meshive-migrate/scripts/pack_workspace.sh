@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Pack a folder into parts, upload them and a checksum manifest as Meshive assets, and print the asset ids.
 #
-# Usage: pack_workspace.sh <source-dir> <meshive-workspace> <asset-name-prefix> [part-size, default 20G]
+# Usage: pack_workspace.sh <source-dir> <meshive-workspace> <asset-name-prefix> [part-size, default 20G [skip-path ...]]
 #
 # Run it where the data is, for example inside a Runpod pod or a Vast.ai instance. It only reads <source-dir>.
+# Each skip-path (a file or folder relative to <source-dir>, such as a public model that the receiving pod downloads
+# again) is left out of the parts and of the manifest; the checksums of its files go to mshv-skipped.sha256 in the
+# manifest asset, so the downloaded copies can be checked against the source.
 # It needs bash, GNU coreutils (split --filter), GNU find, tar and Python 3.10 or newer.
 # The Meshive API key comes from MESHIVE_API_KEY, or is asked for on the terminal without echo. It is never taken
 # as an argument or written to a file. MESHIVE_BASE_URL is passed on to the meshive CLI when it is set.
@@ -17,7 +20,7 @@
 # Exit status: 0 done, 2 bad arguments or no key, 3 not enough free space, 1 anything else.
 set -euo pipefail
 
-usage='Usage: pack_workspace.sh <source-dir> <meshive-workspace> <asset-name-prefix> [part-size, default 20G]'
+usage='Usage: pack_workspace.sh <source-dir> <meshive-workspace> <asset-name-prefix> [part-size, default 20G [skip-path ...]]'
 gib=1073741824
 work=''
 ids=''
@@ -71,11 +74,13 @@ cleanup() {
 }
 
 main() {
-  if [ "$#" -lt 3 ] || [ "$#" -gt 4 ]; then
+  if [ "$#" -lt 3 ]; then
     die 2 "$usage"
   fi
   local src=$1 workspace=$2 prefix=$3 size=${4:-20G}
   local part src_abs work_abs avail_kib avail need fit advice used_kib parts py pip_target='' manifest_id filter tool
+  local skip
+  shift $(($# < 4 ? $# : 4))
 
   part=$(part_bytes "$size") || die 2 "Part size '$size' is not a size from 1M to 500G, such as 20G or 500M."
   [ -d "$src" ] || die 2 "Source folder '$src' does not exist."
@@ -101,6 +106,16 @@ main() {
   case $work_abs/ in
     "$src_abs"/*) die 2 "The temporary folder $work_abs is inside $src_abs. Set TMPDIR to a folder outside it." ;;
   esac
+  : >"$work/skip"
+  for skip in "$@"; do
+    skip=${skip#./}
+    skip=${skip%/}
+    case /$skip/ in
+      // | //* | */../* | */./*) die 2 "Skip path '$skip' must be a path inside $src_abs, such as hf or models/x.safetensors." ;;
+    esac
+    [ -e "$src_abs/$skip" ] || [ -L "$src_abs/$skip" ] || die 2 "Skip path '$skip' does not exist under $src_abs."
+    printf './%s\n' "$skip" >>"$work/skip"
+  done
   printf 'x' | SHELL=/bin/sh split -b 1 --filter='cat >/dev/null' - "$work/probe-" >/dev/null 2>&1 ||
     die 1 "This needs GNU split with --filter (GNU coreutils), which is not here. Nothing was uploaded."
   find "$work" -maxdepth 0 -printf '' >/dev/null 2>&1 ||
@@ -163,12 +178,36 @@ main() {
   say "Writing the manifest; this reads every file once ..."
   mkdir "$work/manifest"
   (cd "$src_abs" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum) \
-    >"$work/manifest/mshv-manifest.sha256" || die 1 "Could not read every file under $src_abs. Nothing was uploaded."
+    >"$work/all.sha256" || die 1 "Could not read every file under $src_abs. Nothing was uploaded."
   (cd "$src_abs" && find . \( -type d -printf 'd %p\n' \) -o \( -type l -printf 'l %p -> %l\n' \) | LC_ALL=C sort) \
-    >"$work/manifest/mshv-tree.txt" || die 1 "Could not list the folders under $src_abs. Nothing was uploaded."
+    >"$work/all-tree.txt" || die 1 "Could not list the folders under $src_abs. Nothing was uploaded."
+  # Split the lists by the skip paths: a line belongs to one when its path is that path or lies under it.
+  python3 - "$work" <<'PY' || die 1 "Could not split the manifest by the skip paths. Nothing was uploaded."
+import sys
+work = sys.argv[1]
+skips = [s for s in open(f"{work}/skip", encoding="utf-8", errors="surrogateescape").read().split("\n") if s]
+def skipped(path):
+    return any(path == s or path.startswith(s + "/") for s in skips)
+def split(src, kept, left, path_of):
+    with open(src, encoding="utf-8", errors="surrogateescape") as lines, \
+            open(kept, "w", encoding="utf-8", errors="surrogateescape") as k, \
+            open(left, "w", encoding="utf-8", errors="surrogateescape") as s:
+        for line in lines:
+            (s if skipped(path_of(line.rstrip("\n"))) else k).write(line)
+split(f"{work}/all.sha256", f"{work}/manifest/mshv-manifest.sha256", f"{work}/manifest/mshv-skipped.sha256",
+      lambda line: line.lstrip("\\")[66:])
+split(f"{work}/all-tree.txt", f"{work}/manifest/mshv-tree.txt", f"{work}/skipped-tree.txt",
+      lambda line: line[2:].split(" -> ", 1)[0] if line.startswith("l ") else line[2:])
+PY
+  rm -f -- "$work/all.sha256" "$work/all-tree.txt" "$work/skipped-tree.txt"
+  [ -s "$work/manifest/mshv-skipped.sha256" ] || rm -f -- "$work/manifest/mshv-skipped.sha256"
   [ -s "$work/manifest/mshv-manifest.sha256" ] || die 1 "$src_abs has no files to move. Nothing was uploaded."
   say "Manifest: $(wc -l <"$work/manifest/mshv-manifest.sha256" | tr -d ' ') file(s)," \
     "$(awk '/^d /{d++} /^l /{l++} END {printf "%d folder(s), %d symbolic link(s)", d, l}' "$work/manifest/mshv-tree.txt")."
+  if [ -s "$work/skip" ]; then
+    say "Skipped, to be downloaded again on Meshive: $(wc -l <"$work/skip" | tr -d ' ') path(s)," \
+      "$(cat -- "$work/manifest/mshv-skipped.sha256" 2>/dev/null | wc -l | tr -d ' ') file(s); their checksums are in mshv-skipped.sha256."
+  fi
 
   : >"$ids"
   export MSHV_PY=$py MSHV_WS=$workspace MSHV_PREFIX=$prefix MSHV_IDS=$ids
@@ -179,7 +218,8 @@ main() {
     [ -n "$asset" ] && printf "%s\n" "$asset" >> "$MSHV_IDS" && rm -f "$FILE" &&
     printf "Uploaded %s as %s\n" "$MSHV_PREFIX-${FILE##*/}" "$asset" | cat >&2'
   say "Packing and uploading one part at a time ..."
-  tar -C "$src_abs" -cf - . | SHELL=/bin/sh split -b "$part" -d -a 3 --filter="$filter" - "$work/part-" ||
+  tar -C "$src_abs" --anchored --no-wildcards --exclude-from="$work/skip" -cf - . |
+    SHELL=/bin/sh split -b "$part" -d -a 3 --filter="$filter" - "$work/part-" ||
     die 1 "Packing or uploading stopped (see above)."
 
   manifest_id=$("$py" -m meshive asset-upload "$workspace" "$work/manifest" --name "$prefix-manifest" --type dataset -o name) ||

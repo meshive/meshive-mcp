@@ -56,7 +56,7 @@ from meshive_mcp.tools.guides import GUIDES_ROOT, SERVER_RULES_ID, load_guides, 
 
 IDS = {
     "meshive", "meshive-pod-deploy", "meshive-pod-doctor", "meshive-migrate",
-    "meshive-migrate/runpod", "meshive-migrate/vast-ai", "meshive-migrate/code-changes",
+    "meshive-migrate/runpod", "meshive-migrate/vast-ai", "meshive-migrate/code-changes", "meshive-migrate/comfyui",
     "meshive-migrate/scripts/pack_workspace.sh", "meshive-server-rules",
 }
 
@@ -80,7 +80,7 @@ def test_first_is_meshive_and_last_is_rules():
 
 def test_order_is_skills_by_name_each_followed_by_its_references():
     assert list(load_guides()) == [
-        "meshive", "meshive-migrate", "meshive-migrate/code-changes", "meshive-migrate/runpod",
+        "meshive", "meshive-migrate", "meshive-migrate/code-changes", "meshive-migrate/comfyui", "meshive-migrate/runpod",
         "meshive-migrate/vast-ai", "meshive-migrate/scripts/pack_workspace.sh", "meshive-pod-deploy",
         "meshive-pod-doctor", "meshive-server-rules",
     ]
@@ -172,7 +172,7 @@ def _body(result):
 @pytest.mark.anyio
 async def test_guides_lists_without_a_key(mcp_client):
     out = _body(await mcp_client.call_tool("guides", {}))
-    assert out["total"] == 9 and len(out["items"]) == 9
+    assert out["total"] == 10 and len(out["items"]) == 10
     assert out["items"][0]["id"] == "meshive"
     assert set(out["items"][0]) == {"id", "kind", "title", "description"}
     assert re.fullmatch(r"[0-9a-f]{40}", out["plugin_commit"])
@@ -225,7 +225,7 @@ async def test_guides_never_touches_the_filesystem_at_call_time(mcp_client, monk
     monkeypatch.setattr(Path, "read_bytes", boom)
     monkeypatch.setattr(Path, "open", boom)
     assert _body(await mcp_client.call_tool("guides", {"guide_id": "meshive"}))["kind"] == "skill"
-    assert _body(await mcp_client.call_tool("guides", {}))["total"] == 9
+    assert _body(await mcp_client.call_tool("guides", {}))["total"] == 10
 
 
 @pytest.mark.anyio

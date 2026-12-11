@@ -3,7 +3,7 @@ name: meshive
 description: Start here before the first Meshive tool call, for any task on Meshive, the GPU cloud (pods, storage, servings, tasks, assets, billing, hosting machines). Routes the request to the right skill (create a pod, fix a broken pod, migrate from Runpod or Vast.ai) or to the right tools and Docs pages, and tells you to read the server's rules with the guides tool before the first write. Use when the user mentions Meshive, its MCP server, its CLI, or a GPU pod, serving or task on it.
 license: Apache-2.0
 metadata:
-  version: "0.2.1"
+  version: "0.2.2"
 ---
 
 # Meshive: start here
