@@ -3,7 +3,7 @@ name: meshive-migrate
 description: Move workloads from Runpod or Vast.ai to Meshive. Inventory the source read-only, show a plan table with an hourly cost cap, rebuild pod settings as a template and pod, copy volume data with a checksum manifest, turn vLLM endpoints into servings, and verify each. Use when the user wants to migrate or move pods, instances, volumes, templates, endpoints or code from Runpod or Vast.ai to Meshive. The source is only read, apart from temporary steps the user approves. Also use when a migration to Meshive is under way or its packing or upload script (`pack_workspace.sh`, `mshv-` assets) failed or stopped.
 license: Apache-2.0
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
 ---
 
 # Migrate from Runpod or Vast.ai

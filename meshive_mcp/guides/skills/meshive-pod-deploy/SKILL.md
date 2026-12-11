@@ -3,7 +3,7 @@ name: meshive-pod-deploy
 description: Create a Meshive GPU or CPU pod the safe way: choose a GPU, pick an official template or a custom image, set the start command, storage, model set, input assets and ports, preview the price, get the user's yes, then create the pod and check that it runs. Use when the user wants to launch, deploy or spin up a pod, run a model or an image on a GPU, or attach storage or assets to a new pod.
 license: Apache-2.0
 metadata:
-  version: "0.2.0"
+  version: "0.2.1"
 ---
 
 # Deploy a Meshive pod
