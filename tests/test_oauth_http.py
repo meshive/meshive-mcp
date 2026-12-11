@@ -46,7 +46,7 @@ async def test_discovery_and_tool_schemes(private, http):
         metadata = (await http.get(path)).json()
         assert metadata["resource"] == RESOURCE and metadata["authorization_servers"] == [ISSUER]
     tools = (await http.post("/mcp", headers=HEADERS, json=_rpc("tools/list"))).json()["result"]["tools"]
-    assert len(tools) == 98
+    assert len(tools) == 99
     by_name = {t["name"]: t for t in tools}
     for case in CASES:
         t = by_name[case.tool]
@@ -56,6 +56,7 @@ async def test_discovery_and_tool_schemes(private, http):
     for name in oauth.ACTION_PATHS:
         assert "console_url" in by_name[name]["description"]
     assert by_name["gpus"]["securitySchemes"][0] == {"type": "noauth"}
+    assert by_name["guides"]["securitySchemes"][0] == {"type": "noauth"}
     assert by_name["command_status"]["securitySchemes"][0]["scopes"] == ["read", "write"]
 
 
@@ -157,3 +158,10 @@ async def test_collection_upload_capability_forwarded_only_to_bound_request(priv
         finally:
             await sdk.close()
     assert len(calls) == 2
+
+
+async def test_guides_are_public_without_a_header(private, http):
+    r = await http.post("/mcp", headers=HEADERS, json=_rpc("tools/call", {"name": "guides", "arguments": {"guide_id": "meshive"}}))
+    assert r.status_code == 200
+    assert r.json()["result"]["structuredContent"]["id"] == "meshive"
+    assert private == []

@@ -68,6 +68,14 @@ meshive-mcp = "meshive_mcp.__main__:main"
 include = ["meshive_mcp*"]
 exclude = ["tests*"]
 
+[tool.setuptools.package-data]
+meshive_mcp = [
+    "guides/source.json",
+    "guides/skills/*/*.md",
+    "guides/skills/*/reference/*.md",
+    "guides/skills/*/scripts/*",
+]
+
 [tool.setuptools.dynamic]
 version = { attr = "meshive_mcp._version.__version__" }
 

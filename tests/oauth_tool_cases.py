@@ -45,6 +45,7 @@ def write(tool, sdk, role, effect, *, recorded=True, delivery="tool", **args):
 
 
 CASES = (
+    read("guides", None, "anyone", scope="public"),
     read("gpus", None, "anyone", scope="public"),
     read("cpus", "list_cpus", ACCOUNT),
     read("templates", "list_templates", MEMBER, workspace=WS),
@@ -167,6 +168,7 @@ CASES = (
 )
 
 VARIANTS = (
+    read("guides", None, "anyone", scope="public", guide_id="meshive"),
     read("gpus", None, "anyone", scope="public", rental_type="spot", min_vram_gb=16),
     read("gpus", "list_gpus", ACCOUNT),
     read("gpus", "list_gpus", ACCOUNT, rental_type="spot"),

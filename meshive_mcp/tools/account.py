@@ -289,7 +289,7 @@ def register(server: MCPServer) -> None:
                        until: str | None = None, limit: int | None = None,
                        cursor: str | None = None) -> dict[str, Any]:
         """Show what this account's API keys did, newest first: every key of the account, including the one this
-        agent uses, as the console's API keys page shows under Activity.
+        agent uses, as the console's Credentials page shows under History.
         `kind` "actions" lists each request that changed something, ran a check or an estimate, revealed a machine
         login or issued an install command, with its result. `action` is a name such as "pod.create",
         "storage.delete" or "machine.maintenance.schedule" (estimates end in ".estimate" and change nothing);
@@ -332,7 +332,7 @@ def register(server: MCPServer) -> None:
                 if json.loads(str(exc)).get("code") != "not_found":
                     raise
                 raise tool_error("not_found", "The Meshive API doesn't have the activity log yet.",
-                                 "Tell the user it is on the console's API keys page, under Activity. "
+                                 "Tell the user it is on the console's Credentials page, under History. "
                                  "Don't retry.") from exc
         items = page.items[:size]
         out: dict[str, Any] = {"kind": choice, "items": [to_dict(i) for i in items]}

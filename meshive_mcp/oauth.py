@@ -20,7 +20,8 @@ from .settings import settings
 READ = frozenset("""gpus cpus account activity workspaces billing_history pods storages estimate_pod transactions
 watched_folders templates model_sets models servings detect_model source_credentials tasks estimate_task
 operation_status assets asset_files buckets download_links access_keys machines machine_history host_messages logs
-pod_history inference_requests inference_keys webhooks""".split())
+pod_history inference_requests inference_keys webhooks guides""".split())
+PUBLIC = frozenset({"gpus", "guides"})  # Tools that also answer without credentials.
 current_tool: ContextVar[str] = ContextVar("meshive_oauth_tool")
 action_inputs: ContextVar[tuple[bool, str | None]] = ContextVar("meshive_action_inputs", default=(False, None))
 ACTION_PATHS = {
@@ -59,9 +60,18 @@ def required_scope(name, args):
     return "read write" if name not in READ or console_only(name, args) else "read"
 
 
+def public_call(name, args):
+    """Whether this call is answered without credentials: all of `guides`, and the price catalog of `gpus`."""
+    if name not in PUBLIC:
+        return False
+    if name == "gpus":
+        return rental_mode(args.get("rental_type")) in ("demand", "spot")
+    return name == "guides"
+
+
 def schemes(name):
     entries = [{"type": "oauth2", "scopes": required_scope(name, {}).split()}]
-    return [{"type": "noauth"}, *entries] if name == "gpus" else entries
+    return [{"type": "noauth"}, *entries] if name in PUBLIC else entries
 
 
 def metadata():
@@ -111,7 +121,7 @@ async def admit(request, rpc):
     need = required_scope(name, args) if call else "read"
     header = request.headers.getlist("authorization")
     if not header:
-        if call and not (name == "gpus" and rental_mode(args.get("rental_type")) in ("demand", "spot")):
+        if call and not public_call(name, args):
             return denied(401, need, rpc, "invalid_token")
         return None
     prefix, _, token = header[0].partition(" ")

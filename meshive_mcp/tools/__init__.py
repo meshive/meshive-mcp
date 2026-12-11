@@ -1,5 +1,7 @@
 """Tool registration. Each module exposes a single `register(server)`.
 
+`guides` comes first so that a client that budgets tool specs keeps it; it reads the agent skills bundled with the
+server and needs no key.
 Read tools (including logs, transactions and download_links) + write tools; `hosting` has the host tools besides
 `machines`, `account` also has `activity`, the log of what the account's API keys did, and `write_endpoints` has the
 port locks and access keys of a pod's public ports, and `feedback` sends a report to the Meshive team.
@@ -9,7 +11,7 @@ from __future__ import annotations
 
 from mcp.server.mcpserver import MCPServer
 
-from . import (account, assets, billing, buckets, commands, cpus, feedback, gpus, hosting, logs, machines, pods,
+from . import (guides, account, assets, billing, buckets, commands, cpus, feedback, gpus, hosting, logs, machines, pods,
                servings, storages, tasks, templates, transactions, workspaces, write_endpoints, write_pods,
                write_serverless, write_storages)
 from . import pod_assets
@@ -18,7 +20,7 @@ from . import inference, webhooks
 from . import credentials
 from . import pod_history
 
-_MODULES = (account, workspaces, pods, storages, gpus, cpus, templates, servings, tasks, assets, buckets, machines,
+_MODULES = (guides, account, workspaces, pods, storages, gpus, cpus, templates, servings, tasks, assets, buckets, machines,
             hosting, billing, logs, transactions, write_pods, write_endpoints, commands, write_storages,
             write_serverless, feedback)
 # Assets in an existing pod (add_pod_asset, remove_pod_asset).

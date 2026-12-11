@@ -3,6 +3,26 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
+## v1.14.0
+
+New read-only tool `guides`. It serves the same agent skills the Meshive plugin ships (`meshive`,
+`meshive-pod-deploy`, `meshive-pod-doctor` and `meshive-migrate`), their reference documents, a helper script, and
+`meshive-server-rules`, this server's full instructions. Call it with no argument to list the guides, or with
+`guide_id` to read one. It works without signing in, so a client that only connects the server reads the same skills
+as one with the plugin installed. Every answer says which plugin commit the guides come from (`plugin_commit`, with
+`plugin_version`) and which server version is answering (`server_version`), so you can tell when they are out of
+date.
+
+The server instructions now follow their spending rules with a `Guides:` section that points to the tool. Some
+clients cut long instructions: the first three rule sections now fit within 2,048 characters and the part kept within
+4,096, and `meshive-server-rules` returns the full text to clients that cut it.
+
+Key errors (`invalid_api_key`, a missing key, a key without write scope) and the `activity` tool point to where the
+console keeps keys now: **Credentials → SDK & CLI keys**, with each key tab's activity under **History**. The README
+says the same, and that OAuth connections are revoked under **Credentials → OAuth keys**.
+
+Tool names and arguments are unchanged except the new `guides` tool. Built on the `meshive` Python SDK 1.12, as before.
+
 ## v1.13.0
 
 Every argument of every tool now has its own description in the tool's input schema, where clients show it; before,
