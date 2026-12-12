@@ -43,13 +43,6 @@ Tool names and arguments are unchanged. Built on the `meshive` Python SDK 1.12, 
 
 ## v1.14.0
 
-`host_install_command` reports the server's refusals with their own error codes instead of `invalid_request`, whose
-advice to fix the arguments and retry was wrong for them: `host_approval_required` (the user applies in the console's
-Host dashboard), `host_application_under_review`, `hosting_not_available`, `registration_closed`,
-`storage_hosting_not_available`, and the install limits `too_many_pending_installs`, `daily_install_limit_reached`
-and `machines_still_setting_up`. Each says not to retry and what to tell the user. The tool no longer offers storage
-machines unasked: storage hosting is by invitation.
-
 New read-only tool `guides`. It serves the same agent skills the Meshive plugin ships (`meshive`,
 `meshive-pod-deploy`, `meshive-pod-doctor` and `meshive-migrate`), their reference documents, a helper script, and
 `meshive-server-rules`, this server's full instructions. Call it with no argument to list the guides, or with
