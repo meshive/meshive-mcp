@@ -11,7 +11,7 @@ from pydantic import Field
 from ..client import meshive_client
 from ..errors import NEXT_STEP_WORKSPACE_NOT_EMPTY, invalid_argument, tool_error
 from ..serialize import to_dict
-from ..workspace import resolve_target
+from ..workspace import all_workspaces, resolve_target
 from ._common import CREATE, DESTRUCTIVE, MUTATE, READ_ONLY, call, meshive_tool, preview
 
 _CONFIRM_BY_ID = ("Show this to the user and ask for an explicit go-ahead. Only then call this tool again with `workspace` "
@@ -152,7 +152,7 @@ async def _workspace_label(client: Any, ws: str) -> str:
 
 async def _workspace_row(client: Any, ws: str) -> tuple[str, str | None]:
     """The workspace's display name (or its id when it isn't listed) and the caller's role in it."""
-    found = next((w for w in await call(client.list_workspaces) if w.namespace_name == ws), None)
+    found = next((w for w in await call(all_workspaces, client) if w.namespace_name == ws), None)
     if found is None:
         return ws, None
     return found.workspace_name or ws, found.member_role

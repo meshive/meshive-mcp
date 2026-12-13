@@ -5,9 +5,12 @@
   the label where the id goes. If not found, `unknown_workspace` is returned with the candidate list.
 - "all" means every workspace in list tools (same as the CLI's `pods --all`).
 - Omitted: picked automatically if there's 1 (a new account has only its Personal space), an error if 0, and an "ask
-  the user" response with the list if several — Personal first, so an account that also has shared workspaces never
-  gets a resource created somewhere it didn't choose. List tools on an account with a Personal space list every
+  the user" response with the list if several — Personal first, so a user with several workspaces always chooses where a
+  resource goes. Create previews name the workspace and who is billed either way. List tools on an account with a Personal space list every
   workspace instead of asking (reading creates nothing).
+- The server leaves a Personal space it added next to workspaces the account already used out of the default list
+  until something is created in it, so an omitted workspace keeps going where it went before. A label is looked up in
+  the full list, so "Personal" still finds it, and so does the name a Personal space had before it was renamed.
 The server stores no default (stateless). The model remembers it within the conversation.
 """
 from __future__ import annotations
@@ -61,6 +64,41 @@ def _personal(workspaces: list[Workspace]) -> str | None:
     return None
 
 
+def _previous_name(workspace: Workspace) -> str | None:
+    """The name a Personal space had before it was renamed (previousName), read from the raw item so an older SDK
+    model without the field still works."""
+    return getattr(workspace, "previous_name", None) or (getattr(workspace, "raw", None) or {}).get("previousName")
+
+
+async def all_workspaces(client: AsyncMeshive) -> list[Workspace]:
+    """Every workspace of the user, a Personal space the server leaves out of the default list included. SDKs that
+    don't take `include_personal` are asked through their raw reader; a client without either gets the default list."""
+    if "include_personal" in inspect.signature(client.list_workspaces).parameters:
+        return await client.list_workspaces(include_personal=True)
+    raw_get = getattr(client, "_get", None)
+    if raw_get is None:
+        return await client.list_workspaces()
+    return [Workspace.from_dict(d) for d in await raw_get("/workspaces", params={"includePersonal": "true"})]
+
+
+async def place(client: AsyncMeshive, workspace: str) -> dict[str, Any]:
+    """Where a new resource goes and who pays for it, for a confirmation question: `phrase` ("in your Personal space
+    (billed to you)", "in workspace 'acme' (billed to ana@example.com)") plus the same facts as fields."""
+    found = next((w for w in await _read(all_workspaces, client) if w.namespace_name == workspace), None)
+    if found is None:
+        return {"phrase": f"in workspace {workspace}", "fields": {}}
+    owners = list(getattr(found, "owner_emails", None) or [])
+    if _personal([found]):
+        return {"phrase": "in your Personal space (billed to you)",
+                "fields": {"workspace_name": found.workspace_name, "personal": True, "billed_to": owners}}
+    if (getattr(found, "member_role", None) or "").lower() == "billing" and len(owners) <= 1:
+        billed = " (billed to you)"
+    else:
+        billed = f" (billed to {', '.join(owners)})" if owners else ""
+    return {"phrase": f"in workspace '{found.workspace_name}'{billed}",
+            "fields": {"workspace_name": found.workspace_name, "personal": False, "billed_to": owners}}
+
+
 def name_key(name: str | None) -> str:
     """Match the server's display-name comparison: lower(trim(name))."""
     return (name or "").strip().lower()
@@ -84,6 +122,9 @@ def in_workspace(item: Any, workspace: str, targets: WorkspaceTargets) -> dict[s
 def _by_label(workspaces: list[Workspace], label: str) -> str:
     wanted = name_key(label)
     hits = [w for w in workspaces if name_key(w.workspace_name) == wanted]
+    if not hits:
+        # A Personal space answers to the name it had before it was renamed "Personal".
+        hits = [w for w in workspaces if _personal([w]) and name_key(_previous_name(w)) == wanted]
     if len(hits) == 1:
         return hits[0].namespace_name
     if not hits:
@@ -109,7 +150,7 @@ async def resolve(client: AsyncMeshive, workspace: str | None, *, required: bool
         if workspace.lower() == ALL:
             raise tool_error("invalid_argument", "This tool does not accept workspace='all'.",
                              "Pass a single workspace id, or omit it.")
-        return _by_label(await _read(client.list_workspaces), workspace)
+        return _by_label(await _read(all_workspaces, client), workspace)
     if not required:
         return None
     workspaces = await _read(client.list_workspaces)
@@ -139,7 +180,13 @@ async def resolve_many(client: AsyncMeshive, workspace: str | None, *, allow_all
         return WorkspaceTargets([w.namespace_name for w in workspaces], workspaces)
     value = (workspace or "").strip()
     if value:
-        one = value if _ID_RE.match(value) else _by_label(workspaces, value)
+        if _ID_RE.match(value):
+            one = value
+            if all(w.namespace_name != value for w in workspaces):
+                workspaces = await _read(all_workspaces, client)  # its name, when it is a Personal space left out
+        else:
+            workspaces = await _read(all_workspaces, client)
+            one = _by_label(workspaces, value)
     elif allow_all and len(workspaces) > 1 and _personal(workspaces):
         # Reading creates nothing, and what the user means may be in any of their workspaces — list them all rather
         # than asking. Tools that pass allow_all=False ask like `resolve`.
@@ -169,7 +216,7 @@ async def resolve_target(client: AsyncMeshive, workspace: str, *, confirm: bool)
         raise tool_error("invalid_argument", f"confirm=true needs the workspace id, not the label '{workspace}'.",
                          "Nothing was sent. Use the id in the preview's `workspace` field in place of the label (call "
                          "without confirm to get it), and keep that id for every retry.")
-    return _by_label(await _read(client.list_workspaces), workspace)
+    return _by_label(await _read(all_workspaces, client), workspace)
 
 
 def needs_input(value: Any) -> bool:

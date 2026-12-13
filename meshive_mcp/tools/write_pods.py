@@ -19,7 +19,7 @@ from .. import money
 from ..client import meshive_client
 from ..errors import lock_unavailable, lock_unavailable_reason
 from ..serialize import to_dict
-from ..workspace import needs_input, resolve, resolve_pod, resolve_storage
+from ..workspace import needs_input, place, resolve, resolve_pod, resolve_storage
 from . import _ports
 from ._common import (CREATE, DESTRUCTIVE, MUTATE, READ_ONLY, REVEAL, bind_pod, call, meshive_tool, preview,
                       price_change)
@@ -598,13 +598,16 @@ def register(server: MCPServer) -> None:
             if not confirm:
                 est = await call(client.estimate_pod, name, template_id, workspace=ws, **kwargs)
                 locks = _locks(est, kwargs)
-                payload = {"estimate": to_dict(est), "workspace": ws, "name": name, **_ports.summary(locks)}
+                where = await place(client, ws)
+                payload = {"estimate": to_dict(est), "workspace": ws, **where["fields"], "name": name,
+                           **_ports.summary(locks)}
                 if _model_set(est) is not None:
                     payload["model_set"] = _model_set(est)
                 warnings = _ordered(_server_warnings(est))
                 _with_warnings(payload, warnings)
                 return _storage_preview("create_pod", payload,
-                               f"Create pod '{name}' at {money.hourly(est.price_per_hour)}/hour?" + _local_storage_note(est)
+                               f"Create pod '{name}' {where['phrase']} at {money.hourly(est.price_per_hour)}/hour?"
+                               + _local_storage_note(est)
                                + _said(warnings) + _model_set_note(est) + _ports.preview_note(locks, creating=True)
                                + (_SLOW_CREATE if _model_set(est) is not None or hf_token_id is not None else ""), kwargs)
             created = await call(client.create_pod, name, template_id, workspace=ws, **kwargs)

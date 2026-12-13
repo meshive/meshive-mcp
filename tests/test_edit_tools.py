@@ -396,7 +396,7 @@ async def test_create_pod_with_a_model_set_warns_it_takes_minutes(mcp_client, fa
     prev = _payload(await mcp_client.call_tool("create_pod", args))
     assert prev["model_set"]["name"] == "FLUX.1 dev"
     q = prev["question"]
-    assert "Create pod 'p' at $0.068/hour?" in q and "several minutes" in q
+    assert "Create pod 'p' in workspace 'research' at $0.068/hour?" in q and "several minutes" in q
     assert "don't create the pod again" in q and "operation_status" in q
     _payload(await mcp_client.call_tool("create_pod", {**args, "confirm": True, "operation_id": prev["operation_id"]}))
     assert _calls(fake, "create_pod")[0][2]["model_set"] == "flux-dev"

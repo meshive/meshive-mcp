@@ -262,6 +262,80 @@ async def test_omitted_workspace_only_personal_uses_it(mcp_client, fake, with_ke
     assert await resolve(fake["last"], None) == "aaaaaaaaaaaaaaaa"
 
 
+def _personal_ws(previous=None):
+    from meshive.models import Workspace
+    return Workspace.from_dict({"namespaceName": "aaaaaaaaaaaaaaaa", "workspaceName": "Personal", "isPersonal": True,
+                                "previousName": previous, "ownerEmails": ["ana@example.com"]})
+
+
+async def test_personal_left_out_of_the_list_keeps_the_old_default(mcp_client, fake, with_key):
+    """A Personal space added next to a workspace the user already used and never used itself is not in the default
+    list: an omitted workspace still goes to the old one, without asking."""
+    def setup(inst):
+        inst.hidden_workspaces = [_personal_ws()]
+    fake["setup"] = setup
+    body = _payload(await mcp_client.call_tool("pods", {}))
+    assert "needs_input" not in body
+    assert ("list_pods", ("0123456789abcdef",), {}) in fake["last"].calls
+    from meshive_mcp.workspace import resolve
+    assert await resolve(fake["last"], None) == "0123456789abcdef"
+
+
+async def test_label_finds_a_left_out_personal_and_its_previous_name(mcp_client, fake, with_key):
+    """workspace="Personal" reaches a Personal space left out of the default list, and so does the name it had before
+    it was renamed. An exact label still wins over a previous name."""
+    from meshive_mcp.workspace import resolve, resolve_many
+    def setup(inst):
+        inst.hidden_workspaces = [_personal_ws("my-workspace-ab12")]
+    fake["setup"] = setup
+    await mcp_client.call_tool("pods", {"workspace": "Personal"})
+    client = fake["last"]
+    assert ("list_pods", ("aaaaaaaaaaaaaaaa",), {}) in client.calls
+    assert await resolve(client, "personal") == "aaaaaaaaaaaaaaaa"
+    assert await resolve(client, "My-Workspace-AB12") == "aaaaaaaaaaaaaaaa"
+    many = await resolve_many(client, "my-workspace-ab12")
+    assert list(many) == ["aaaaaaaaaaaaaaaa"] and many.names["aaaaaaaaaaaaaaaa"] == "Personal"
+    by_id = await resolve_many(client, "aaaaaaaaaaaaaaaa")
+    assert by_id.names["aaaaaaaaaaaaaaaa"] == "Personal"
+    assert await resolve(client, "research") == "0123456789abcdef"
+
+
+async def test_create_questions_say_where_and_who_pays(mcp_client, fake, with_key):
+    """Every create preview says which workspace the resource goes to and who is billed."""
+    from conftest import _ws
+    from meshive.models import Workspace
+    shared = Workspace.from_dict({"namespaceName": "0123456789abcdef", "workspaceName": "research",
+                                  "memberRole": "admin", "ownerEmails": ["bo@example.com"]})
+    fake["setup"] = lambda inst: setattr(inst, "workspaces", [_personal_ws(), shared])
+    pod = _payload(await mcp_client.call_tool("create_pod", {"name": "p", "template_id": 457,
+                                                             "workspace": "aaaaaaaaaaaaaaaa"}))
+    assert pod["question"].startswith("Create pod 'p' in your Personal space (billed to you) at ")
+    assert (pod["workspace_name"], pod["personal"], pod["billed_to"]) == ("Personal", True, ["ana@example.com"])
+    storage = _payload(await mcp_client.call_tool("create_storage", {"name": "s", "size_gb": 10,
+                                                                     "workspace": "research"}))
+    assert "storage 's' in workspace 'research' (billed to bo@example.com) at " in storage["question"]
+    assert storage["personal"] is False and storage["billed_to"] == ["bo@example.com"]
+
+
+async def test_all_workspaces_asks_an_older_sdk_through_its_raw_reader():
+    """An SDK whose list_workspaces doesn't take include_personal still lists a left-out Personal space."""
+    from meshive_mcp.workspace import all_workspaces
+    seen = []
+
+    class OldSdk:
+        async def list_workspaces(self):  # pragma: no cover - must not be used when the raw reader exists
+            raise AssertionError("default list used")
+
+        async def _get(self, path, params=None):
+            seen.append((path, params))
+            return [{"namespaceName": "aaaaaaaaaaaaaaaa", "workspaceName": "Personal", "isPersonal": True,
+                     "previousName": "my-workspace-ab12"}]
+
+    listed = await all_workspaces(OldSdk())
+    assert seen == [("/workspaces", {"includePersonal": "true"})]
+    assert listed[0].namespace_name == "aaaaaaaaaaaaaaaa" and listed[0].raw["previousName"] == "my-workspace-ab12"
+
+
 async def test_workspace_list_marks_personal(mcp_client, fake, with_key):
     from conftest import _ws
     fake["setup"] = lambda inst: setattr(inst, "workspaces", [_ws("0123456789abcdef", "research"),
