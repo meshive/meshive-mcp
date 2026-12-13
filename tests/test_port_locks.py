@@ -1194,6 +1194,7 @@ class Api:
 
     def __init__(self):
         self.routes = {("GET", "/v1/sdk/templates/457"): (200, TEMPLATE), ("GET", "/v1/capabilities"): (200, CAPABILITIES),
+                       ("GET", "/v1/sdk/workspaces"): (200, [{"namespaceName": WS, "workspaceName": "research"}]),
                        ("POST", "/v1/sdk/pods/estimate"): (200, ESTIMATE),
                        ("POST", "/v1/sdk/pods"): (202, {"name": "p", "workspace": WS, "transactionId": 8,
                                                         "estimate": ESTIMATE}),

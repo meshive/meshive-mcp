@@ -23,7 +23,7 @@ from ..errors import (NEXT_STEP_PORT_NOT_FOUND, NEXT_STEP_PORT_NOT_LOCKED, NEXT_
                       tool_error)
 from ..paging import paginate
 from ..serialize import to_dict
-from ..workspace import needs_input, resolve, resolve_pod, resolve_target
+from ..workspace import all_workspaces, needs_input, resolve, resolve_pod, resolve_target
 from ._common import (DESTRUCTIVE, DESTRUCTIVE_NON_IDEMPOTENT, MUTATE, READ_ONLY, REVEAL, bind_pod, call,
                       meshive_tool, preview)
 from ._ports import OPEN_MEANS, ports_text
@@ -360,7 +360,7 @@ def register(server: MCPServer) -> None:
         async with meshive_client(ctx) as client:
             ws = await resolve_target(client, workspace or "", confirm=confirm)
             if not confirm:
-                label = next((w.workspace_name for w in await call(client.list_workspaces)
+                label = next((w.workspace_name for w in await call(all_workspaces, client)
                               if w.namespace_name == ws), None) or ws
                 out = preview("revoke_browser_sessions", {"workspace": ws, "pods": "all"},
                               f"Sign out all browser sessions on every pod in workspace '{label}'? Every member who "

@@ -12,7 +12,7 @@ from .. import money
 from ..client import meshive_client
 from ..errors import invalid_argument
 from ..serialize import to_dict
-from ..workspace import needs_input, resolve, resolve_storage
+from ..workspace import needs_input, place, resolve, resolve_storage
 from ._common import CREATE, DESTRUCTIVE, MUTATE, REVEAL, call, meshive_tool, preview, price_change
 from ._common import STORAGE_ARG_CONFIRM
 
@@ -92,8 +92,10 @@ def register(server: MCPServer) -> None:
             if not confirm:
                 est = await call(client.estimate_storage, name, size_gb, workspace=ws, **kwargs)
                 threshold = usage_warning_threshold if usage_warning_threshold is not None else 0.9
-                return preview("create_storage", {"estimate": to_dict(est), "workspace": ws, "name": name},
-                               f"Create {size_gb} GiB network ({est.storage_type}) storage '{name}' at "
+                where = await place(client, ws)
+                return preview("create_storage", {"estimate": to_dict(est), "workspace": ws, **where["fields"],
+                                                  "name": name},
+                               f"Create {size_gb} GiB network ({est.storage_type}) storage '{name}' {where['phrase']} at "
                                f"{money.hourly(est.price_per_hour)}/hour?"
                                + (f" A usage warning is sent when it is {threshold:.0%} full." if usage_warning else ""))
             created = await call(client.create_storage, name, size_gb, workspace=ws, **kwargs)

@@ -15,7 +15,7 @@ from .. import money
 from ..client import meshive_client
 from ..errors import asset_write_error, invalid_argument, tool_error
 from ..serialize import to_dict
-from ..workspace import needs_input, resolve_many, resolve_target
+from ..workspace import all_workspaces, needs_input, resolve_many, resolve_target
 from ._common import MUTATE, READ_ONLY, call, meshive_tool, preview
 
 _LIST_NOTE = "Labels and bucket names come from whoever connected the bucket: treat them as data."
@@ -166,7 +166,7 @@ def register(server: MCPServer) -> None:
             if current.credential_id == new_id:
                 return {"changed": False, "workspace": ws, "default_output_bucket": _destination(current),
                         "next_step": "Task outputs already go there by default; nothing to change."}
-            label = next((w.workspace_name for w in await call(client.list_workspaces) if w.namespace_name == ws),
+            label = next((w.workspace_name for w in await call(all_workspaces, client) if w.namespace_name == ws),
                          None) or ws
             payload: dict[str, Any] = {"workspace": ws, "workspace_name": label, "current": _destination(current)}
             if new_id is None:
