@@ -199,6 +199,14 @@ async def test_start_pod_same_node_notes_cover_wait_same_node(mcp_client, fake, 
     waiting = _payload(await mcp_client.call_tool("start_pod", {"pod": "pod-2", "placement": "wait_same_node"}))
     assert "can't take it now (node unavailable)" in waiting["question"] and "keeps it waiting" in waiting["question"]
 
+    # The original machine is installing a short software update: say it is back in about a minute.
+    fake["setup"] = lambda inst: setattr(inst, "same_node_reason", "node_updating")
+    updating = _payload(await mcp_client.call_tool("start_pod", {"pod": "pod-2", "placement": "wait_same_node"}))
+    assert "short software update and should be back in about a minute" in updating["question"]
+    assert "wait_same_node starts it then" in updating["question"]
+    now = _payload(await mcp_client.call_tool("start_pod", {"pod": "pod-2", "placement": "same_node"}))
+    assert "short software update" in now["question"] and "any_node or wait_any_node move it instead" in now["question"]
+
 
 async def test_start_pod_preview_hides_secrets_and_says_why_same_node_waits(mcp_client, fake, with_key):
     from conftest import POD_PASSWORD

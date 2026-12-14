@@ -366,3 +366,20 @@ def test_key_next_steps_name_the_credentials_page():
     for step in (NEXT_STEP_NO_KEY, NEXT_STEP_INVALID_KEY, NEXT_STEP_WRITE_SCOPE):
         assert "https://console.meshive.ai, Credentials > SDK & CLI keys" in step
         assert "Account > API keys" not in step
+
+
+def test_a_machine_installing_a_short_update_says_to_wait_the_servers_time():
+    message = "The machine for this request is installing a short software update. Please try again in about a minute."
+    raw = {"detail": {"title": "Machine Updating", "message": message, "code": "node_updating", "retryAfter": 45}}
+    b = _body(MeshiveAPIError(503, message, title="Machine Updating", raw=raw))
+    assert b["code"] == "temporarily_unavailable" and b["retry_after"] == 45
+    assert b["message"] == message
+    assert "short software update" in b["next_step"] and "Wait 45s" in b["next_step"]
+    assert "operation_status" in b["next_step"]
+    # The wait is capped at 60s, and a value that isn't a number falls back to 45s.
+    assert _body(MeshiveAPIError(503, "m", raw={"detail": {"code": "node_updating", "retryAfter": 600}}))["retry_after"] == 60
+    assert _body(MeshiveAPIError(503, "m", raw={"detail": {"code": "node_updating", "retryAfter": "x"}}))["retry_after"] == 45
+    # Other 503s keep the general advice.
+    other = _body(MeshiveAPIError(503, "m", raw={"detail": {"code": "something_else"}}))
+    assert other["retry_after"] == 30 and "short software update" not in other["next_step"]
+

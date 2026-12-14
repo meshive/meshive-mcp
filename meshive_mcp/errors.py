@@ -63,6 +63,12 @@ NEXT_STEP_NOT_FOUND = (
 # operation_status to find, so the tool wrapper takes this sentence out and says that a retry runs the call again.
 UNAVAILABLE_WRITE_STEP = ("For a write, check operation_status first; reuse the original operation_id and arguments if "
                           "retrying. Never create a new operation for an unknown outcome. ")
+# A 503 whose detail.code is "node_updating": the request needs a machine that is installing a short software update
+# (it is usually back within about a minute). The server says how long to wait in detail.retryAfter, because the SDK
+# keeps no response headers on its errors.
+NODE_UPDATING_CODE = "node_updating"
+NEXT_STEP_NODE_UPDATING = ("The machine for this request is installing a short software update and is usually back "
+                           "within about a minute. Wait {retry_after}s, then try again. " + UNAVAILABLE_WRITE_STEP)
 NEXT_STEP_UNAVAILABLE = ("Wait {retry_after}s. For a read, retry once. " + UNAVAILABLE_WRITE_STEP +
                          "If calls keep failing, the account tool's platform_notices shows whether Meshive announced an "
                          "incident.")
@@ -881,6 +887,19 @@ def _bad_request(exc: MeshiveAPIError) -> ToolError:
     return tool_error(code, exc.message or exc.title or f"HTTP {exc.status_code}", next_step, **_detail_extras(exc))
 
 
+def _node_updating_wait(exc: MeshiveAPIError) -> int | None:
+    """Seconds to wait when a 503 says the machine is installing a short update, else None."""
+    raw = exc.raw if isinstance(exc.raw, dict) else None
+    detail = raw.get("detail") if raw else None
+    if not isinstance(detail, dict) or detail.get("code") != NODE_UPDATING_CODE:
+        return None
+    try:
+        wait = int(detail.get("retryAfter") or 45)
+    except (TypeError, ValueError):
+        wait = 45
+    return max(1, min(wait, 60))
+
+
 def translate(exc: BaseException) -> ToolError:
     """SDK/network exceptions → ToolError. A ToolError passes through unchanged."""
     if isinstance(exc, ToolError):
@@ -946,6 +965,10 @@ def translate(exc: BaseException) -> ToolError:
             # The machine's agent didn't answer a live fan reading; Meshive itself is up.
             return tool_error("fan_status_unavailable", msg, "Try again in a minute; the node agent didn't answer.")
         if status == 503:
+            wait = _node_updating_wait(exc)
+            if wait is not None:
+                return tool_error("temporarily_unavailable", msg, NEXT_STEP_NODE_UPDATING.format(retry_after=wait),
+                                  retry_after=wait)
             return tool_error("temporarily_unavailable", msg, NEXT_STEP_UNAVAILABLE.format(retry_after=30),
                               retry_after=30)
         if status >= 500:
