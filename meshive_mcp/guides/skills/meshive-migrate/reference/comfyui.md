@@ -16,7 +16,7 @@ Don't `save_template` the source image (such as `vastai/comfy` or a Runpod Comfy
 | `input`, `output` | Same paths. |
 | `user/default/workflows` (saved workflows) | Same path. |
 | Rest of `user` (`comfyui.db`, settings, Manager cache, logs) | Leave it: it belongs to the source's ComfyUI version. Say so. |
-| `custom_nodes/<node>` | Don't copy: the Python packages they need stayed on the source's container disk. List them (`git -C <node> remote get-url origin`); the user installs the ones the Meshive pod lacks with its ComfyUI-Manager, which installs their packages. Leave out ComfyUI-Manager itself: the image has it. |
+| `custom_nodes/<node>` | Don't copy: the Python packages they need live in the source's own environment, its container disk or a virtualenv tied to its ComfyUI version (such as `.venv-cu128` in Runpod's image). List them with their repos (`git -C <node> remote get-url origin`) and compare with `ls /workspace/ComfyUI/custom_nodes` on the Meshive pod, which already has many. Name only the missing ones; the user installs those with its ComfyUI-Manager, which installs their packages. Leave out ComfyUI-Manager itself and platform-only nodes (such as `ComfyUI-RunpodDirect`), and say why. |
 | App code (`main.py`, `comfy/`, ...) | Leave it: the image has its own. |
 | A link into the image, such as Vast.ai's `models/checkpoints/v1-5-pruned-emaonly-fp16.safetensors -> /opt/model_store/...` | Copy the target: another script run on that folder, with its own prefix. |
 | A public model with a URL in the provisioning script, or a Hugging Face repo | Download it again ("Public models" in [runpod.md](runpod.md)). |

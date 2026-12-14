@@ -11,7 +11,8 @@
 # The Meshive API key comes from MESHIVE_API_KEY, or is asked for on the terminal without echo. It is never taken
 # as an argument or written to a file. MESHIVE_BASE_URL is passed on to the meshive CLI when it is set.
 # Temporary files (the meshive CLI, the manifest and one part at a time) go to a new folder under ${TMPDIR:-/tmp},
-# which must be outside <source-dir> and have the part size plus 1 GiB free. It is removed when the script ends.
+# which must be outside <source-dir> and have the part size (or the data, if smaller) plus 1 GiB free. It is removed
+# when the script ends.
 #
 # The part size takes K, M or G (powers of 1024) or a plain byte count, from 1M to 500G.
 # Assets: <prefix>-part-000, <prefix>-part-001, ... hold the tar stream of <source-dir> in order, and
@@ -78,7 +79,7 @@ main() {
     die 2 "$usage"
   fi
   local src=$1 workspace=$2 prefix=$3 size=${4:-20G}
-  local part src_abs work_abs avail_kib avail need fit advice used_kib parts py pip_target='' manifest_id filter tool
+  local part src_abs work_abs avail_kib avail need one what fit advice used_kib parts py pip_target='' manifest_id filter tool
   local skip
   shift $(($# < 4 ? $# : 4))
 
@@ -126,7 +127,14 @@ main() {
     '' | *[!0-9]*) die 1 "Could not read the free space of $work_abs." ;;
   esac
   avail=$((avail_kib * 1024))
-  need=$((part + gib))
+  used_kib=$(du -sk "$src_abs" | awk '{ print $1 }') || die 1 "Could not read every folder under $src_abs."
+  # Only one part is on disk at a time, and never more than the whole stream.
+  # ponytail: du counts disk blocks, not tar headers or sparse files; the 1 GiB margin covers them.
+  one=$part what="a $size part"
+  if [ "$((used_kib * 1024))" -lt "$part" ]; then
+    one=$((used_kib * 1024)) what="the data, $(human "$((used_kib * 1024))"),"
+  fi
+  need=$((one + gib))
   if [ "$avail" -lt "$need" ]; then
     fit=$(((avail - gib) / gib))
     if [ "$avail" -ge "$gib" ] && [ "$fit" -ge 1 ]; then
@@ -135,9 +143,8 @@ main() {
       advice="Even a 1G part doesn't fit here: set TMPDIR to a folder on another disk outside $src_abs."
     fi
     die 3 "Not enough free space for one part in $work_abs: $(human "$avail") free, $(human "$need") needed" \
-      "(a $size part plus 1 GiB). Nothing was uploaded. $advice"
+      "($what plus 1 GiB). Nothing was uploaded. $advice"
   fi
-  used_kib=$(du -sk "$src_abs" | awk '{ print $1 }') || die 1 "Could not read every folder under $src_abs."
   parts=$((used_kib * 1024 / part + 1))
   [ "$parts" -le 900 ] || die 2 "About $parts parts of $size would be needed; one run makes at most 900. Use a larger part size."
   say "Source $src_abs: $(human "$((used_kib * 1024))") on disk, about $parts part(s) of $(human "$part")."
