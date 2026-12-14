@@ -209,6 +209,10 @@ async def test_billing_confirmation_binds_arguments_and_reads_the_sdk_operation(
             return httpx.Response(200, json={"id": 457, "endpoints": []})
         if path == "/v1/sdk/pods/estimate":
             return httpx.Response(200, json=FakeMeshive.ESTIMATE)
+        if path == "/v1/sdk/workspaces":
+            assert req.url.params.get("includePersonal") == "true"
+            return httpx.Response(200, json=[{"namespaceName": "0123456789abcdef", "workspaceName": "research",
+                                              "memberRole": "billing", "ownerEmails": ["ana@example.com"]}])
         if path == "/v1/sdk/pods":
             writes.append(req)
             op = req.headers["Idempotency-Key"]
@@ -231,6 +235,7 @@ async def test_billing_confirmation_binds_arguments_and_reads_the_sdk_operation(
     assert not (await call("estimate_pod", args)).get("isError")
     preview = (await call("create_pod", args))["structuredContent"]
     assert preview["confirmed"] is False
+    assert "in workspace 'research' (billed to you)" in preview["question"]
     op = preview["operation_id"]
     assert (await call("create_pod", {**args, "gpu_count": 2, "confirm": True, "operation_id": op}))["isError"]
     assert not writes

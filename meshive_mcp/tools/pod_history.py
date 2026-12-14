@@ -122,7 +122,9 @@ def register(server: MCPServer) -> None:
                 targets = await resolve_many(client, workspace)
                 if needs_input(targets):
                     return targets
-                every = workspace is not None and name_key(workspace) == ALL
+                # "all", or an omitted workspace that resolved to several (an account with a Personal space lists
+                # every workspace): alerts of every workspace, never just the first one listed.
+                every = len(targets) > 1 or (workspace is not None and name_key(workspace) == ALL)
                 alerts = await _history_call(client.list_pod_alerts, None if every else targets[0],
                                              unread_only=unread_only, limit=_SERVER_LIMIT)
                 page = paginate([_alert(a, targets.names) for a in alerts], limit, cursor)

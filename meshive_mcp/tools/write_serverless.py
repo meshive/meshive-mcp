@@ -16,7 +16,7 @@ from .. import money
 from ..client import meshive_client
 from ..errors import invalid_argument, serving_write_error, tool_error
 from ..serialize import to_dict
-from ..workspace import needs_input, resolve, resolve_target
+from ..workspace import needs_input, place, resolve, resolve_target
 from ._common import CREATE, DESTRUCTIVE, MUTATE, READ_ONLY, call, meshive_tool, preview
 from ._common import SERVING_ARG, TASK_ARG
 from .servings import _unsupported
@@ -240,12 +240,15 @@ def register(server: MCPServer) -> None:
                 return ws
             if not confirm:
                 ceiling = Decimal(str(price_cap_per_hour)) * max_replicas
-                payload: dict[str, Any] = {"workspace": ws, "model_registration_id": model_registration_id,
+                where = await place(client, ws)
+                payload: dict[str, Any] = {"workspace": ws, **where["fields"],
+                                           "model_registration_id": model_registration_id,
                                            "replicas": {"min": min_replicas, "max": max_replicas,
                                                         "autoscale": autoscale},
                                            "price_cap_per_hour_usd": str(price_cap_per_hour),
                                            "max_hourly_cost_usd": format(ceiling.normalize(), "f")}
-                question = (f"Deploy model #{model_registration_id} with up to {max_replicas} replica(s) at most "
+                question = (f"Deploy model #{model_registration_id} {where['phrase']} with up to {max_replicas} "
+                            f"replica(s) at most "
                             f"{money.hourly(price_cap_per_hour)}/hour each "
                             f"(≤ {money.hourly(ceiling)}/hour total)?")
                 if output_bucket is not None:
@@ -590,8 +593,10 @@ To re-run a task, copy its settings from tasks(task=...); a secret env value can
                 est = await call(client.estimate_task, name, script, workspace=ws, **kwargs)
                 cost = (f"up to {money.usd(est.max_cost)}" if est.max_cost is not None
                         else "an amount that depends on the machine")
-                return preview("submit_task", {"estimate": to_dict(est), "workspace": ws, "name": name, **echo},
-                               f"Submit task '{name}' ({cost} for at most {max_duration}s)?")
+                where = await place(client, ws)
+                return preview("submit_task", {"estimate": to_dict(est), "workspace": ws, **where["fields"],
+                                               "name": name, **echo},
+                               f"Submit task '{name}' {where['phrase']}: {cost} for at most {max_duration}s?")
             submitted = await call(client.submit_task, name, script, workspace=ws, **kwargs)
         out = to_dict(submitted)
         out["next_step"] = (f"Task {submitted.task.task_id} is queued. Poll the tasks tool for status (queued → scheduling → "
@@ -624,8 +629,8 @@ To re-run a task, copy its settings from tasks(task=...); a secret env value can
         saved (wait, or cancel_task_upload). With confirm=false (default) it only lists what would happen to each task
         (`will`: delete, skip_running, skip_uploading or not_found) and deletes nothing; call again with the workspace
         id and confirm=true after the user agreed (a label is refused there). Needs the admin or billing role.
-        `workspace` takes the id from the workspaces tool (a label also works for the preview); omit it if the user
-        has only one."""
+        `workspace` takes the id from the workspaces tool (a label also works for the preview); omit it if the
+        user has only one."""
         ids = list(dict.fromkeys(t.strip() for t in tasks if t and t.strip()))
         if not ids or len(ids) > MAX_DELETE_TASKS:
             raise invalid_argument(f"Pass 1 to {MAX_DELETE_TASKS} task_id values.")

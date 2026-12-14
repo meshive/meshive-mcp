@@ -22,7 +22,8 @@ from ..errors import (NEXT_STEP_INVALID_FAN_CURVE, NEXT_STEP_LISTING_REFUSED, ho
                       tool_error)
 from ..paging import paginate
 from ..serialize import to_dict
-from ..workspace import needs_input, resolve, resolve_pod, resolve_target
+from ..workspace import NEEDS_WORKSPACE, needs_input, resolve, resolve_pod, resolve_target
+from ..workspace import _summary as workspace_summary
 from ._common import CREATE, DESTRUCTIVE, MUTATE, READ_ONLY, REVEAL, call, meshive_tool, preview
 from ._common import MACHINE_ARG
 from .machines import FAN_GPU_ONLY_NOTE, FAN_UNSUPPORTED_NOTE, fan_curve_view, fan_unsupported
@@ -260,19 +261,18 @@ def _window_question(action: str, machine: Any, window: Any, given: dict[str, An
 
 async def _workspace_of_pod(client: Any, pod: str) -> str | dict[str, Any]:
     """The workspace of a pod given without one: the only workspace, else the one whose pods include this pod_name.
-    A display name needs the workspace, as everywhere else."""
+    A display name needs the workspace, as everywhere else. Personal is not assumed here: the pod is looked up."""
     workspaces = await call(client.list_workspaces)
     if len(workspaces) > 1:
         found = [w.namespace_name for w in workspaces
                  if any(p.pod_name == pod for p in await call(client.list_pods, w.namespace_name))]
         if len(found) == 1:
             return found[0]
-    ws = await resolve(client, None)
-    if needs_input(ws):
         # The generic answer offers workspace='all', which a message can't go to.
-        ws["next_step"] = (f"No single workspace has a pod with pod_name '{pod}'. Ask the user which workspace the pod "
-                           "is in, then call again with that `workspace` id and `pod`.")
-    return ws
+        return {"needs_input": NEEDS_WORKSPACE, "workspaces": workspace_summary(workspaces),
+                "next_step": (f"No single workspace has a pod with pod_name '{pod}'. Ask the user which workspace the "
+                              "pod is in, then call again with that `workspace` id and `pod`.")}
+    return await resolve(client, None)
 
 
 async def _renter_workspace(client: Any, workspace: str) -> str:

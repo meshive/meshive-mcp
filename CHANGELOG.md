@@ -3,6 +3,26 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
+## v1.15.0
+
+Every account now has a Personal space, a workspace only the user can use (`personal: true` in the `workspaces`
+list). When `workspace` is omitted and the user has only one workspace (a new account has only Personal), tools use
+it. With several, tools that act on one workspace return `needs_input: "workspace"` with the list, Personal first, so
+the user always chooses where a resource goes; list tools list every workspace. A Personal space added next to
+workspaces the user already had is left out of the `workspaces` list until something is created in it;
+`workspace="Personal"` still reaches it, and so does the old name of a workspace that became Personal. The previews of
+`create_pod`, `create_storage`, `deploy_serving` and `submit_task` say where the resource goes and who is billed (for
+example "in your Personal space (billed to you)"), with `workspace_name`, `personal` and `billed_to` fields. On a
+server without Personal spaces, tools behave as before.
+
+The `meshive-migrate` guide from `guides` matches the Meshive plugin 0.2.3: a Hugging Face model is left out of the
+upload by the files its snapshot links point to, so the newer cache layout is no longer uploaded in full; the agent
+waits through long steps itself, at most 3 minutes at a time, and every step that creates, restarts or deletes
+something waits for a yes to its own preview; for ComfyUI it names only the custom nodes the Meshive pod lacks.
+
+Tool names and arguments are unchanged. Built on the `meshive` Python SDK 1.12, as before; with an SDK that can list
+a left-out Personal space the server uses it, otherwise it asks the API directly.
+
 ## v1.14.4
 
 `host_install_command` now reports the server's refusals with their own error codes instead of `invalid_request`,

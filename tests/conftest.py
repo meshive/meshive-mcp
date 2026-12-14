@@ -361,7 +361,11 @@ class FakeMeshive:
         self._rec("get_credit")
         return Credit.from_dict({"creditBalance": 12.5, "paidBalance": 10, "bonusBalance": 2.5})
 
-    async def list_workspaces(self):
+    async def list_workspaces(self, *, include_personal=False):
+        # `hidden_workspaces` stand for a Personal space the server lists only with includePersonal=true.
+        if include_personal:
+            self._rec("list_workspaces", include_personal=True)
+            return self.workspaces + getattr(self, "hidden_workspaces", [])
         self._rec("list_workspaces")
         return self.workspaces
 
