@@ -489,6 +489,13 @@ def _same_node_note(placement: str, reason: str | None) -> str:
         # waiting for that machine would never finish.
         return (" Its saved hardware no longer matches its original machine, so same_node and wait_same_node are "
                 "refused and waiting won't help; use placement any_node or wait_any_node.")
+    if reason == "node_updating":
+        # The original machine is installing a short software update and comes back in about a minute.
+        if placement == "wait_same_node":
+            return (" Its original machine is installing a short software update and should be back in about a minute; "
+                    "wait_same_node starts it then.")
+        return (" Its original machine is installing a short software update and should be back in about a minute; "
+                "wait_same_node starts it then, any_node or wait_any_node move it instead.")
     reason = reason.replace("_", " ")
     if placement == "wait_same_node":
         return (f" Its original machine can't take it now ({reason}); wait_same_node keeps it waiting until that "
