@@ -60,7 +60,7 @@ df -h /tmp
 
 `scripts/pack_workspace.sh <source-dir> <meshive-workspace> <asset-name-prefix> [part-size, default 20G [skip-path ...]]` runs where the data is and only reads `<source-dir>`:
 
-1. **Free space.** It stops with exit status 3 unless the temporary folder (under `$TMPDIR`, default `/tmp`, outside the source) has the part size plus 1 GiB free: 21 GiB at the default.
+1. **Free space.** It stops with exit status 3 unless the temporary folder (under `$TMPDIR`, default `/tmp`, outside the source) has the part size plus 1 GiB free: 21 GiB at the default, or less when all the data is smaller than one part.
 2. **Temporary CLI.** It installs the `meshive` CLI into a Python venv in that folder, or with `pip install --target` when the image has no venv. Nothing is installed into the system.
 3. **Manifest.** `mshv-manifest.sha256` holds the SHA-256 of every file; `mshv-tree.txt` lists every folder and symbolic link with its target. Each skip path (a file or folder relative to `<source-dir>`) stays out of the parts and of these two lists; the checksums of its files go to `mshv-skipped.sha256`.
 4. **Key.** It reads `MESHIVE_API_KEY` from the environment, or asks on the terminal without echo. It never takes the key as an argument or writes it to a file.
@@ -72,7 +72,7 @@ It prints the asset ids on stdout, one per line, the parts in order and the mani
 
 Ask the user to create an API key in the console (**Credentials › SDK & CLI keys**), **Read & write**, expiring after 1 day. It must reach the source only through an environment variable: never in chat, in a file, or as a command argument.
 
-With a shell, the key has to be in the environment your commands run in. Check it with `[ -n "$MESHIVE_MIGRATE_KEY" ] && echo set`, never by printing it. If it isn't set, give the user one way: end this session, run `read -rs MESHIVE_MIGRATE_KEY && export MESHIVE_MIGRATE_KEY` in their own terminal (it waits, silently, for the key and Enter), and start you again from that terminal in this conversation (Claude Code: `claude --continue`). Don't suggest a `!` command for it: that shell ends with the command, so the variable is gone, and the line lands in the transcript. Don't hand the user an SSH command to run the script either: in the foreground a dropped connection stops the upload.
+With a shell, the key has to be in the environment your commands run in. Check it with `[ -n "$MESHIVE_MIGRATE_KEY" ] && echo set`, never by printing it. If it isn't set, give the user one way: end this session, run `read -rs MESHIVE_MIGRATE_KEY && export MESHIVE_MIGRATE_KEY` in their own terminal (it waits, silently, for the key and Enter; show it on one line in a code block, since a line break in the copy breaks it), and start you again from that terminal in this conversation (Claude Code: `claude --continue`). Don't suggest a `!` command for it: that shell ends with the command, so the variable is gone, and the line lands in the transcript. Don't hand the user an SSH command to run the script either: in the foreground a dropped connection stops the upload.
 
 ### Run the script
 
@@ -85,13 +85,13 @@ First ask the user to pause or stop whatever in their pod writes to `/workspace`
   ssh -T -p <port> -i <key-path> <user>@<host> 'read -r MESHIVE_API_KEY && export MESHIVE_API_KEY && cat > /tmp/mshv-pack.sh || exit 1; nohup setsid sh -c "bash /tmp/mshv-pack.sh /workspace <workspace> <prefix> 20G <skip-path> ... > /tmp/mshv-<prefix>.out 2> /tmp/mshv-<prefix>.err; echo \$? > /tmp/mshv-<prefix>.status" < /dev/null > /dev/null 2>&1 & echo started'
 ```
 
-Copy it as written: the `|| exit 1;` before `nohup` keeps only the run in the background. Leave out `20G <skip-path> ...` when nothing is skipped; a skip path with spaces goes in single quotes. If it doesn't print `started`, or `setsid` is missing, nothing ran: tell the user. The run lasts as long as the uploads. Check it about every 3 minutes, not in one long wait (in Claude Code, a background `sleep 180`, then this), and each time tell the user the last `Uploaded … (N%), … /s` line and the time left it implies; before the first such line, how long it has run and which part is going:
+Copy it as written: the `|| exit 1;` before `nohup` keeps only the run in the background. Leave out `20G <skip-path> ...` when nothing is skipped; a skip path with spaces goes in single quotes. If it doesn't print `started`, or `setsid` is missing, nothing ran: tell the user. The run lasts as long as the uploads. Never wait for the end in one go, such as a loop or a background job that runs until the status file appears. End every wait within 3 minutes (in Claude Code, a background `sleep 180`; a long foreground `sleep` is refused), then run this and tell the user the last `Uploaded … (N%), … /s` line and the time left it implies before waiting again; before the first such line, how long it has run and which part is going:
 
 ```bash
 ssh -T -p <port> -i <key-path> <user>@<host> 'cat /tmp/mshv-<prefix>.status 2>/dev/null || echo running; tail -n 3 /tmp/mshv-<prefix>.err'
 ```
 
-When the status file holds a number, the run has ended with that exit status: read the ids with `cat /tmp/mshv-<prefix>.out`, the progress and errors in the `.err` file, then remove `/tmp/mshv-pack.sh` and the three `/tmp/mshv-<prefix>.*` files. Before running it again, check that no run is still going (no status file yet, or `ls -d /tmp/mshv.*` on the source; a run that ended removes its own folder), then look in `assets` for `<prefix>-part-*` and `<prefix>-manifest`. The script can't resume, so with the user's yes delete those with `delete_asset` before a new run with a new prefix, rather than leaving duplicates that are billed.
+When the status file holds a number, the run has ended with that exit status: read the ids with `cat /tmp/mshv-<prefix>.out`, the progress and errors in the `.err` file, then remove `/tmp/mshv-pack.sh` and the three `/tmp/mshv-<prefix>.*` files at once, without asking: only this run made them. Before running it again, check that no run is still going (no status file yet, or `ls -d /tmp/mshv.*` on the source; a run that ended removes its own folder), then look in `assets` for `<prefix>-part-*` and `<prefix>-manifest`. The script can't resume, so with the user's yes delete those with `delete_asset` before a new run with a new prefix, rather than leaving duplicates that are billed.
 
 ### Without a shell
 
@@ -135,7 +135,7 @@ find /inputs -maxdepth 2 | sort
 cat /inputs/<prefix>-part-*/part-* | tar -C /workspace -xf -
 ```
 
-Check `command_status(pod=..., run_id=...)` every few minutes until `state` is `exited`; `exit_code` must be 0.
+Wait for it yourself, as for the upload: at most 3 minutes per wait (in Claude Code, a background `sleep 180`), then `command_status(pod=..., run_id=...)` and a line to the user on where it stands, until `state` is `exited`; `exit_code` must be 0. Never end your turn asking the user to say "continue": the same goes for the check and the downloads below.
 
 ### Verify
 
@@ -177,12 +177,18 @@ Read each part's and the manifest's `connection_id` with `pods(pod=..., include_
 
 Download a model again on Meshive, instead of uploading it, only when its exact source is known and it is public:
 
-- A Hugging Face cache folder `models--<org>--<name>` whose `snapshots/<commit>` the app uses: the repo `<org>/<name>` at that commit. Skip only its `blobs` folder; the snapshot links and refs travel in the parts.
+- A Hugging Face cache folder `models--<org>--<name>` whose `snapshots/<commit>` the app uses: the repo `<org>/<name>` at that commit. Skip the files its snapshot links resolve to, not a folder: huggingface_hub 2.x keeps them in a `blobs` folder at the top of the cache, and `models--<org>--<name>/blobs` holds only links to them; older versions keep them in `models--<org>--<name>/blobs`. The links and refs travel in the parts.
 - A file whose URL the source records, such as the model list of a Vast.ai provisioning script.
 
 Private, gated or unknown files are copied. List both groups with their sizes in the plan; the user may choose a full copy.
 
-1. Pass them to the script as skip paths relative to the source folder, for example `20G hf/models--Qwen--Qwen2.5-1.5B-Instruct/blobs ComfyUI/models/checkpoints/model.safetensors`.
+1. Pass them to the script as skip paths relative to the source folder, for example `20G hf/blobs/3a/3a9f… hf/blobs/c1/c1e0… ComfyUI/models/checkpoints/model.safetensors`. For a Hugging Face model, list its files on the source, from the source folder:
+
+   ```bash
+   cd /workspace && find hf/models--Qwen--Qwen2.5-1.5B-Instruct/snapshots -type l -exec readlink -f {} \; | sed "s|^$(pwd -P)/||" | sort -u
+   ```
+
+   A printed path that still starts with `/` lies outside the source folder, so there is nothing to skip for it.
 2. After the unpack, download them in the receiving pod to the same paths, in the background with `run_command`: `hf download <org>/<name> --revision <commit> --cache-dir <cache folder>` (`huggingface-cli download` on older images), or `curl -fL -o <path> '<url>'`.
 3. Check them against `mshv-skipped.sha256` (Verify). A file that fails, a download that needs a token, or an image without these tools: copy those files instead, with another run of the script on that folder and a new prefix.
 
