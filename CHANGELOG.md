@@ -3,6 +3,13 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
+## v1.15.1
+
+When a request fits a machine that is installing a short software update, the API now answers 503 with
+`detail.code: "node_updating"` and a `detail.retryAfter` of about a minute. Tool errors say so and wait the server's
+`retryAfter` (at most 60 seconds) instead of the generic 30 seconds, and `start_pod` previews explain the
+`node_updating` reason the same way. Tool names and arguments are unchanged.
+
 ## v1.15.0
 
 Every account now has a Personal space, a workspace only the user can use (`personal: true` in the `workspaces`
