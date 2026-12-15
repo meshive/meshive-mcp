@@ -430,6 +430,20 @@ _BAD_REQUEST_CODES = {
                                                        "size in GiB. Pass a larger `size_gb` or leave the size as it is. "
                                                        "For a smaller volume the user creates a new one and copies the "
                                                        "data."),
+    # --- flexible storage size (create_storage, update_storage, local_volumes) ---
+    "flexible size not available": ("flexible_size_unavailable",
+                                    "This Meshive server doesn't offer flexible storage yet. Use a fixed `size_gb` "
+                                    "instead (leave out `size_mode` and `max_size_gb`), or ask the user to try later."),
+    "flexible storage grows by itself": ("flexible_size_set",
+                                         "This storage is flexible: it grows as it fills, so `size_gb` can't be set. "
+                                         "Leave `size_gb` out, or pass size_mode \"fixed\" first if the user wants a "
+                                         "size they choose (it keeps its current size)."),
+    "invalid max size": ("invalid_max_size",
+                         "`max_size_gb` must be at least the storage's current size (`currentSizeGb`, in GiB) and "
+                         "no more than the largest size allowed. Pass a larger value, or `no_max_size` for none."),
+    "max size needs flexible": ("max_size_needs_flexible",
+                                "`max_size_gb` applies only to flexible storage. Pass size_mode \"flexible\" with it "
+                                "if the user wants this storage to grow as it fills."),
     # --- model sets (estimate_pod / create_pod `model_set`) ---
     "model set unavailable": ("model_set_unavailable",
                               "No pod was created and nothing is billed for it. `failed` lists the files of the model "

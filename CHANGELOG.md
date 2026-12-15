@@ -30,6 +30,19 @@ instead of being pasted again. Tool names are unchanged; `source_credentials` an
 With an SDK or server from before workspace secrets, `secrets` is null with a note and the new `kind` answers
 `not_supported`; everything else works as before.
 
+Flexible storage size: storage that starts at 10 GiB, grows as it fills and is billed at its current size.
+
+- `create_storage` takes `size_mode="flexible"` instead of `size_gb`, and an optional `max_size_gb`. The preview
+  shows the starting price and says the price rises as the storage grows.
+- `update_storage` takes `size_mode` ("flexible" or "fixed") to switch a storage either way without changing its
+  size, `max_size_gb` to change a flexible storage's max size and `no_max_size` to remove it.
+- `create_pod`, `estimate_pod` and `update_pod` describe `size_mode`, `max_size_gb` and `delete_with_pod` in
+  `local_volumes`; `storages` explains `size_mode` and `max_size_gb`.
+- `create_storage` leaves `usage_warning` to the server's default when it is omitted (on at 90% full, on servers
+  that turn it on by default); `usage_warning=false` turns it off.
+- New error codes: `flexible_size_unavailable` (the server, or the SDK this server runs, doesn't offer flexible
+  storage), `flexible_size_set` (`size_gb` on flexible storage), `invalid_max_size` and `max_size_needs_flexible`.
+
 ## v1.15.1
 
 When a request fits a machine that is installing a short software update, the API now answers 503 with
