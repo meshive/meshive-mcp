@@ -3,6 +3,33 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
+## Unreleased
+
+Workspace secrets: an API key or token the user saved once in a workspace is used by name in an environment variable
+instead of being pasted again. Tool names are unchanged; `source_credentials` and `delete_credential` take a new
+`kind`, `secret`.
+
+- `source_credentials` lists the workspace's saved `secrets` by name (`secret_id`, `used_by` counts, when the value
+  last changed; never the value), for workspace admins and billing members. With `kind="secret"` it shows the pods,
+  tasks and templates whose env uses one. For a Hugging Face token it now also lists the pods, tasks and templates
+  whose env points at it and the serving models registered with it (`models`).
+- `delete_credential` deletes a saved secret (`kind="secret"`). Its preview, and the preview for a Hugging Face token,
+  say what reads the value every time it starts and will fail to start from then on, and that running pods and
+  servings keep the value they started with.
+- The `env` of `create_pod`, `update_pod`, `submit_task` and `save_template` takes `"{{secret:NAME}}"` or
+  `"{{hf_token:ID}}"` as a value; such a variable is secret by itself. `save_template` accepts a reference on a secret
+  variable, which it otherwise refuses to take a value for.
+- A reference is a name, not the value, so it is shown where secret values are hidden: in a template's env (with
+  `secret_ref`: what it points at and whether it was deleted), in a task's `env` (with `env_secret_refs`), and in
+  OAuth results. Every other secret value stays hidden as before.
+- `servings` explains the new `scale_up_block_reason`, `hf_token_missing`, and `register_model` says that a model
+  registered with a saved token points at it.
+- The instructions tell agents to pass a saved secret by name instead of asking the user for its value. Saving and
+  replacing a secret's value stay in the console.
+
+With an SDK or server from before workspace secrets, `secrets` is null with a note and the new `kind` answers
+`not_supported`; everything else works as before.
+
 ## v1.15.1
 
 When a request fits a machine that is installing a short software update, the API now answers 503 with

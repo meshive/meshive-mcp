@@ -169,7 +169,7 @@ Clients that only support stdio can bridge with the generic `mcp-remote` shim:
 | Serving models | `models` (also the official and shared catalogs), `detect_model`, `register_model`, `delete_model`, `servings`, `deploy_serving`, `scale_serving`, `pause_serving`, `delete_serving` |
 | Inference requests, keys and webhooks | `inference_requests`, `cancel_inference_request`, `inference_keys`, `create_inference_key`, `roll_inference_key`, `revoke_inference_key`, `webhooks`, `save_webhook`, `delete_webhook` |
 | Serverless tasks | `tasks`, `estimate_task`, `submit_task`, `stop_task`, `delete_tasks`, `cancel_task_upload` |
-| Files (Asset Hub) | `assets`, `asset_files`, `upload_asset`, `finish_upload`, `import_asset`, `update_asset`, `delete_asset`, `delete_asset_files`, `download_links`, `export_asset`, `buckets`, `set_default_output_bucket`, `source_credentials`, `delete_credential` |
+| Files (Asset Hub) | `assets`, `asset_files`, `upload_asset`, `finish_upload`, `import_asset`, `update_asset`, `delete_asset`, `delete_asset_files`, `download_links`, `export_asset`, `buckets`, `set_default_output_bucket`, `source_credentials` (saved secrets, tokens and logins, and what uses each), `delete_credential` |
 | Hosting | `machines`, `machine_history`, `host_messages`, `send_host_message`, `mark_host_messages_read`, `schedule_maintenance`, `maintenance_window`, `set_machine_listing`, `set_fan_curve`, `retry_machine_setup`, `delete_machine`, `machine_credentials`, `host_install_command` |
 | Recovering a write | `operation_status` |
 | Guides | `guides` (Meshive's agent skills, reference docs and a helper script, plus the server's full rules; works without a key) |

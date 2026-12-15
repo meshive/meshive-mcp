@@ -1,8 +1,10 @@
 """Saved credentials of a workspace: what uses one (source_credentials with `kind`), and delete_credential.
 
-A Hugging Face token, a CivitAI key, a container registry login or a bucket connection is added in the console; this
-server never takes a secret. Deleting one needs the admin or billing role. The server doesn't stop a delete while
-something uses the credential, so the preview shows what does.
+A workspace secret, a Hugging Face token, a CivitAI key, a container registry login or a bucket connection is added in
+the console; this server never takes a secret. Deleting one needs the admin or billing role. The server doesn't stop a
+delete while something uses the credential, so the preview shows what does. A secret and a Hugging Face token can be
+used by name in a pod, task or template env ("{{secret:NAME}}", "{{hf_token:ID}}"), and a Hugging Face token by the
+serving models registered with it: those read it every time they start.
 """
 from __future__ import annotations
 
@@ -21,7 +23,9 @@ from ..workspace import resolve_target
 from ._common import DESTRUCTIVE, call, meshive_tool, preview
 
 _NAMES = {"hf_token": "Hugging Face token", "civitai_key": "CivitAI key", "registry_login": "registry login",
-          "bucket": "bucket connection"}
+          "bucket": "bucket connection", "secret": "secret"}
+_NO_SECRETS = ("This Meshive API server or SDK version doesn't support workspace secrets yet; the user can manage "
+               "them in the console under Settings > Keys > Secrets.")
 _NOT_FOUND_STEP = ("No such credential in this workspace; it may have been deleted already. Check source_credentials "
                    "or buckets and use an id from there. Don't retry with this id.")
 _FORBIDDEN_STEP = "Only a workspace admin or billing member can see or delete saved credentials. Tell the user."
@@ -33,6 +37,28 @@ _CONFIRM_BY_ID = ("Show this to the user and ask for an explicit go-ahead. Only 
 
 def _not_found(message: str | None = None) -> ToolError:
     return tool_error("credential_not_found", message or "No such credential in this workspace.", _NOT_FOUND_STEP)
+
+
+def server_lacks_route(exc: BaseException | None) -> bool:
+    """A server that predates the route (the SDK's "does not support ... yet")."""
+    return isinstance(exc, NotFoundError) and "does not support" in (exc.message or "")
+
+
+async def optional_read(client: Any, method: str, *args: Any) -> Any:
+    """A read that older SDKs or servers don't have: None there instead of an error."""
+    reader = getattr(client, method, None)
+    if reader is None:
+        return None
+    try:
+        return await credential_call(reader, *args)
+    except ToolError as exc:
+        if server_lacks_route(exc.__cause__):
+            return None
+        raise
+
+
+def _secrets_unsupported() -> ToolError:
+    return tool_error("not_supported", "Workspace secrets aren't supported here.", _NO_SECRETS)
 
 
 async def credential_call(fn: Any, *args: Any, **kwargs: Any) -> Any:
@@ -57,6 +83,13 @@ async def _label(client: Any, kind: str, credential_id: int, ws: str) -> dict[st
         found = next((r for r in rows if r.registry_login_id == credential_id), None)
         if found is not None:
             return {"label": found.label, "server": found.server}
+    elif kind == "secret":
+        rows = await optional_read(client, "list_secrets", ws)
+        if rows is None:
+            raise _secrets_unsupported()
+        found = next((r for r in rows if r.secret_id == credential_id), None)
+        if found is not None:
+            return {"label": found.name}
     else:
         lister = client.list_hf_tokens if kind == "hf_token" else client.list_civitai_keys
         found = next((t for t in await credential_call(lister, ws) if t.token_id == credential_id), None)
@@ -73,13 +106,63 @@ async def credential_usage(client: Any, kind: str, credential_id: int, ws: str) 
         usage = await credential_call(client.get_registry_login_usage, credential_id, ws)
         out.update({"templates": [{"template_id": t.template_id, "name": t.name} for t in usage.templates],
                     "active_pod_count": usage.active_pod_count, "active_task_count": usage.active_task_count})
+    elif kind == "secret":
+        out.update(_env_users(await credential_call(client.get_secret_usage, credential_id, ws)))
     else:
         reader = client.get_hf_token_usage if kind == "hf_token" else client.get_civitai_key_usage
         rows = await credential_call(reader, credential_id, ws)
         out["assets"] = [{"asset_id": u.asset_id, "name": u.name, "active_pod_count": u.active_pod_count}
                          for u in rows]
+        if kind == "hf_token":
+            # What points at the token instead of a copy (env "{{hf_token:ID}}", models registered with it); a server
+            # without references leaves these out.
+            references = await optional_read(client, "get_hf_token_references", credential_id, ws)
+            if references is not None:
+                out.update(_env_users(references))
+                out["models"] = [{"registration_id": m.registration_id, "name": m.name, "servings": m.servings,
+                                  "running_servings": m.running_servings} for m in references.models]
     out["note"] = _NAMES_NOTE
     return out
+
+
+def _env_users(usage: Any) -> dict[str, Any]:
+    """The pods (stopped ones included), unfinished tasks and custom templates whose env points at a saved value."""
+    return {"pods": [{"pod_name": p.pod_name, "name": p.user_alias, "status": p.status} for p in usage.pods],
+            "tasks": [{"task_id": t.task_id, "name": t.name, "status": t.status} for t in usage.tasks],
+            "templates": [{"template_id": t.template_id, "name": t.name} for t in usage.templates]}
+
+
+def _count(n: int, word: str) -> str:
+    return f"1 {word}" if n == 1 else f"{n} {word}s"
+
+
+def _join(parts: list[str]) -> str:
+    parts = [p for p in parts if p]
+    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
+def _env_sentence(usage: dict[str, Any]) -> str:
+    """" 2 pods and 1 serving model use it. ..." or "" when nothing points at it."""
+    models = usage.get("models") or []
+    counts = [(len(usage.get("pods") or []), "pod"), (len(usage.get("tasks") or []), "task"),
+              (len(usage.get("templates") or []), "template"), (len(models), "serving model")]
+    total = sum(n for n, _ in counts)
+    if not total:
+        return ""
+    subject = _join([_count(n, word) for n, word in counts if n])
+    env_users = total - len(models)
+    fixes = []
+    if env_users:
+        fixes.append("its environment variable is changed" if env_users == 1 else
+                     "their environment variables are changed")
+    if models:
+        fixes.append(("the model is" if len(models) == 1 else "the models are") +
+                     " registered again with another token")
+    sentence = (f" {subject} {'uses' if total == 1 else 'use'} it, and every start from then on fails until "
+                f"{' and '.join(fixes)}.")
+    running = (usage.get("pods") or usage.get("tasks")
+               or sum(m.get("running_servings") or 0 for m in models))
+    return sentence + (" What is already running keeps the value it started with." if running else "")
 
 
 def _assets(count: int) -> str:
@@ -155,11 +238,17 @@ async def _token_preview(client: Any, kind: str, credential_id: int, ws: str) ->
         return usage, (f"Delete the registry login '{usage['label']}' ({usage['server']})? Templates that use it "
                        f"({len(usage['templates'])}) lose the login, so new pods and tasks from them can fail to pull "
                        f"the image.{also} This can't be undone.")
+    if kind == "secret":
+        effect = _env_sentence(usage).strip() or "Nothing uses it."
+        return usage, (f"Delete the secret '{usage['label']}'? {effect} The value can be saved again in the console "
+                       "under the same name. This can't be undone.")
     count = len(usage["assets"])
     usage["running_pods"] = sum(a["active_pod_count"] for a in usage["assets"])
     effect = (f"{_assets(count)} linked with it stay listed but can't be downloaded again — the next pod or task that "
-              "needs them fails to start until a new token is saved in the console." if count else "Nothing uses it.")
-    return usage, f"Delete the {_NAMES[kind]} '{usage['label']}'? {effect} This can't be undone."
+              "needs them fails to start until a new token is saved in the console." if count else "")
+    effect += _env_sentence(usage)
+    return usage, (f"Delete the {_NAMES[kind]} '{usage['label']}'? {effect.strip() or 'Nothing uses it.'} "
+                   "This can't be undone.")
 
 
 def register(server: MCPServer) -> None:
@@ -168,16 +257,17 @@ def register(server: MCPServer) -> None:
     })
     async def delete_credential(
             ctx: Context[Any, Any],
-            kind: Literal["hf_token", "civitai_key", "registry_login", "bucket"],
+            kind: Literal["hf_token", "civitai_key", "registry_login", "bucket", "secret"],
             credential_id: Annotated[int, Field(description=(
                 "hf_token / civitai_key: the token or key id from source_credentials; registry_login: its "
-                "`registry_login_id`; bucket: the `bucket_id` from buckets."))],
+                "`registry_login_id`; bucket: the `bucket_id` from buckets; secret: its `secret_id` from "
+                "source_credentials."))],
             workspace: Annotated[str, Field(description=(
                 "Required, never picked for you: the workspace id (a label works on the preview only)."))],
             confirm: bool = False, operation_id: str | None = None) -> dict[str, Any]:
-        """Delete a saved credential of a workspace, only when the user asks: a Hugging Face token (`hf_token`), a CivitAI key (`civitai_key`), a container registry login (`registry_login`) or a bucket connection (`bucket`). It needs the admin or billing role.
-        With confirm=false (default) it deletes nothing and returns what uses the credential: the assets linked with a token or key and the pods using them, the templates, pods and tasks of a registry login, or for a bucket the assets registered from it and whether task outputs go there by default. Show that to the user; call again with the workspace id and confirm=true after they agreed.
-        A deleted token, key or login can't be brought back, and the server doesn't stop you while something uses it: those assets, templates or pods stop working until the user saves a new one in the console. Removing a bucket connection deletes nothing in the bucket and lets uploads already running finish; if task outputs went there by default, they go back to Meshive storage, which is billed. It has to be added again in the console to be used for new work. A bucket connection that is already removed answers `already_removed` without a preview: there is nothing to do."""
+        """Delete a saved credential of a workspace, only when the user asks: a workspace secret (`secret`), a Hugging Face token (`hf_token`), a CivitAI key (`civitai_key`), a container registry login (`registry_login`) or a bucket connection (`bucket`). It needs the admin or billing role.
+        With confirm=false (default) it deletes nothing and returns what uses the credential: the pods, tasks and templates whose env points at a secret or token, the serving models registered with a token, the assets linked with a token or key and the pods using them, the templates, pods and tasks of a registry login, or for a bucket the assets registered from it and whether task outputs go there by default. Show that to the user; call again with the workspace id and confirm=true after they agreed.
+        A deleted secret, token, key or login can't be brought back, and the server doesn't stop you while something uses it: running pods and servings keep going, but what uses it fails to start from then on until the user changes it or saves a new one in the console. Removing a bucket connection deletes nothing in the bucket and lets uploads already running finish; if task outputs went there by default, they go back to Meshive storage, which is billed. It has to be added again in the console to be used for new work. A bucket connection that is already removed answers `already_removed` without a preview: there is nothing to do."""
         async with meshive_client(ctx) as client:
             ws = await resolve_target(client, workspace, confirm=confirm)
             if not confirm:
@@ -197,10 +287,15 @@ def register(server: MCPServer) -> None:
                     return removed
             deleter = {"hf_token": client.delete_hf_token, "civitai_key": client.delete_civitai_key,
                        "registry_login": client.delete_registry_login,
-                       "bucket": client.delete_storage_credential}[kind]
+                       "bucket": client.delete_storage_credential,
+                       "secret": getattr(client, "delete_secret", None)}[kind]
+            if deleter is None:
+                raise _secrets_unsupported()
             done = await credential_call(deleter, credential_id, ws)
         result = done.result if isinstance(done.result, dict) else {}
-        step = ("Removed. buckets shows where task outputs go by default now." if kind == "bucket" else
-                "Deleted. What used it needs a new one saved in the console.")
+        step = {"bucket": "Removed. buckets shows where task outputs go by default now.",
+                "secret": ("Deleted. Pods and tasks that used it fail to start until their env is changed; the user "
+                           "can save the value again in the console under the same name.")}.get(
+            kind, "Deleted. What used it needs a new one saved in the console.")
         return {"deleted": True, "kind": kind, "credential_id": credential_id, "label": result.get("label"),
                 "workspace": ws, "next_step": step}

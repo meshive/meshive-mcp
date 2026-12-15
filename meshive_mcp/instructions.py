@@ -123,6 +123,10 @@ SSH: ssh_access's `key_login.command` logs in with the user's own SSH key and is
 key login fails, don't retry it: repeated failures block the user's IP for a while. With `tools` false, scp, sftp and \
 VS Code may need one pod restart. Never add an SSH key to the account.
 
+Saved secrets: when the user has saved a key or token in the workspace (source_credentials `secrets`, \
+`hf_tokens`), pass it in env by name, "{{secret:NAME}}" or "{{hf_token:ID}}", instead of asking for its value. \
+Secrets are saved and replaced in the console only.
+
 Model sets: model_sets lists the model sets a template recommends; pass one `slug` as model_set to estimate_pod and \
 create_pod. Creating with a model set fetches its files first and can take minutes; if a file fails, no pod is created. \
 A set with hf_token_required is gated on Hugging Face: the user accepts its license with their own Hugging Face account, \

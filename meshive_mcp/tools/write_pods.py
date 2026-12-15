@@ -69,7 +69,7 @@ _LocalVolumes = Annotated[list[dict[str, Any]] | None, Field(description=(
 _Env = Annotated[dict[str, str] | None, Field(description=(
     "Environment variables; template variables the template leaves blank need a value, except a Hugging Face token "
     "(HF_TOKEN): it's only needed for gated or private repos or Hub uploads and is left out when blank, so don't ask "
-    "for one to run a public model. `secret_keys` names the secret ones."))]
+    "for one to run a public model. `secret_keys` names the secret ones. A value saved in the workspace is used by name, never copied: \"{{secret:NAME}}\" or \"{{hf_token:ID}}\" (source_credentials lists them); such a variable is secret by itself."))]
 _SecretKeys = Annotated[list[str] | None, Field(description="Names of the `env` variables that are secret.")]
 _Ports = Annotated[list[Any] | None, Field(description=(
     'Opens new ports: a list like [8888, {"port": 6006, "name": "tb", "external": false}]. A port is exposed over '
@@ -792,7 +792,7 @@ def register(server: MCPServer) -> None:
         "vcpu": "vCPUs for the whole pod, one of the sizes the console offers.",
         "ram_gb": "RAM for the whole pod in GiB, one of the sizes the console offers.",
         "cpu_line": "CPU pods: a `cpu_line` value from the cpus tool.",
-        "env": "Environment variables to set or add, as {name: value}.",
+        "env": ("Environment variables to set or add, as {name: value}. A value saved in the workspace is used by name, never copied: \"{{secret:NAME}}\" or \"{{hf_token:ID}}\" (source_credentials lists them); such a variable is secret by itself."),
         "secret_keys": "Names of the `env` variables that are secret.",
         "remove_env": "Names of variables the user added, to remove. Template variables can't be removed.",
         "ports": 'New ports to open: a list like [8888, {"port": 6006, "name": "tb", "external": false}].',
