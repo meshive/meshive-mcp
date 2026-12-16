@@ -167,7 +167,7 @@ def register(server: MCPServer) -> None:
         "container": 'Task only: "run" (the script, default) or "fetch" (the download of its input assets).',
     })
     async def logs(ctx: Context[Any, Any], pod: str | None = None, task: str | None = None,
-                   workspace: str | None = None, serving: int | None = None, replica: int | None = None,
+                   workspace: str | None = None, serving: int | str | None = None, replica: int | None = None,
                    tail: int = 200, wait: float | None = None, container: str | None = None,
                    cursor: int | None = None) -> dict[str, Any]:
         """Read the last `tail` lines (≤1000) of a pod's, a task's or a serving's logs — use this to see why something is not working.

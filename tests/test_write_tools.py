@@ -425,7 +425,7 @@ async def test_logs_tool(mcp_client, fake, with_key):
     assert _calls(fake, "get_pod_logs")[0][2] == {"tail": 50, "container": None, "wait": 3}
     body = _payload(await mcp_client.call_tool("logs", {"task": "task_9"}))
     assert body["task_id"] == "task_9" and body["text"] == "hello"
-    both = await mcp_client.call_tool("logs", {"pod": "p", "task": "t"})
+    both = await mcp_client.call_tool("logs", {"pod": "p", "task": "task_1"})
     assert both.is_error and _payload(both)["code"] == "invalid_argument"
 
 

@@ -4,13 +4,13 @@
 - Any other string is treated as a **label** (workspace_name) and its id is looked up — in practice models often put
   the label where the id goes. If not found, `unknown_workspace` is returned with the candidate list.
 - "all" means every workspace in list tools (same as the CLI's `pods --all`).
-- Omitted: picked automatically if there's 1 (a new account has only its Personal space), an error if 0, and an "ask
-  the user" response with the list if several — Personal first, so a user with several workspaces always chooses where a
-  resource goes. Create previews name the workspace and who is billed either way. List tools on an account with a Personal space list every
-  workspace instead of asking (reading creates nothing).
-- The server leaves a Personal space it added next to workspaces the account already used out of the default list
-  until something is created in it, so an omitted workspace keeps going where it went before. A label is looked up in
-  the full list, so "Personal" still finds it, and so does the name a Personal space had before it was renamed.
+- Omitted: the user's Personal space. On an account without one, the only workspace; an error if there is none, and an
+  "ask the user" response with the list if several. Create previews name the workspace and who is billed. List tools
+  on an account with a Personal space and others list every workspace instead (reading creates nothing, and what the
+  user means may be in any of them).
+- A label is looked up in the full list, a Personal space the server leaves out of the default list included, and so is
+  the name a Personal space had before it was renamed. A workspace that was renamed still answers to its old names
+  (formerNames), unless another workspace of the user has that name now: then nothing is picked.
 The server stores no default (stateless). The model remembers it within the conversation.
 """
 from __future__ import annotations
@@ -122,6 +122,14 @@ def in_workspace(item: Any, workspace: str, targets: WorkspaceTargets) -> dict[s
 def _by_label(workspaces: list[Workspace], label: str) -> str:
     wanted = name_key(label)
     hits = [w for w in workspaces if name_key(w.workspace_name) == wanted]
+    former = [w for w in workspaces if w not in hits
+              and wanted in map(name_key, (getattr(w, "raw", None) or {}).get("formerNames") or [])]
+    if hits and former:
+        raise tool_error("workspace_renamed", f"The user's workspace '{label}' was renamed to "
+                         f"'{former[0].workspace_name}', and another of their workspaces is named '{label}' now.",
+                         "Nothing was done. Tell the user, ask which of the two they mean, and call again with its "
+                         "`workspace` id.", workspaces=_summary(former + hits))
+    hits = hits or former
     if not hits:
         # A Personal space answers to the name it had before it was renamed "Personal".
         hits = [w for w in workspaces if _personal([w]) and name_key(_previous_name(w)) == wanted]
@@ -153,7 +161,10 @@ async def resolve(client: AsyncMeshive, workspace: str | None, *, required: bool
         return _by_label(await _read(all_workspaces, client), workspace)
     if not required:
         return None
-    workspaces = await _read(client.list_workspaces)
+    workspaces = await _read(all_workspaces, client)
+    personal = _personal(workspaces)
+    if personal:
+        return personal
     if len(workspaces) == 1:
         return workspaces[0].namespace_name
     if not workspaces:
@@ -191,6 +202,8 @@ async def resolve_many(client: AsyncMeshive, workspace: str | None, *, allow_all
         # Reading creates nothing, and what the user means may be in any of their workspaces — list them all rather
         # than asking. Tools that pass allow_all=False ask like `resolve`.
         return WorkspaceTargets([w.namespace_name for w in workspaces], workspaces)
+    elif not allow_all and _personal(everything := await _read(all_workspaces, client)):
+        workspaces, one = everything, _personal(everything)
     elif len(workspaces) == 1:
         one = workspaces[0].namespace_name
     elif not workspaces:

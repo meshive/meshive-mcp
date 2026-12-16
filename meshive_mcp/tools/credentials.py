@@ -258,7 +258,7 @@ def register(server: MCPServer) -> None:
     async def delete_credential(
             ctx: Context[Any, Any],
             kind: Literal["hf_token", "civitai_key", "registry_login", "bucket", "secret"],
-            credential_id: Annotated[int, Field(description=(
+            credential_id: Annotated[int | str, Field(description=(
                 "hf_token / civitai_key: the token or key id from source_credentials; registry_login: its "
                 "`registry_login_id`; bucket: the `bucket_id` from buckets; secret: its `secret_id` from "
                 "source_credentials."))],

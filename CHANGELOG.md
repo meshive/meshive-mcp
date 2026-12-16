@@ -3,6 +3,24 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
+## Unreleased
+
+### Added
+
+- **Every tool takes a name or an id.** Servings, tasks, assets, machines, models, templates, webhooks, inference and
+  access keys, saved tokens, buckets, registry logins, secrets and invites (by email) can be given by the name the
+  console shows, as workspaces, pods and storage already could. A name that matches nothing or more than one thing is
+  refused with the candidates. With `confirm=true`, the resource a tool changes still has to be given by the id the
+  preview returned, because a name can move to another resource in between.
+- **A renamed workspace answers to its old name.** When another workspace of the user has that name now, the call stops
+  with `workspace_renamed` instead of picking one.
+
+### Changed
+
+- **An omitted `workspace` is the Personal space.** With several workspaces these tools used to ask, and with a Personal
+  space not used yet they went to the other workspace. Create previews keep naming the workspace and who is billed, and
+  list tools keep listing every workspace.
+
 ## v1.16.0
 
 Workspace secrets: an API key or token the user saved once in a workspace is used by name in an environment variable

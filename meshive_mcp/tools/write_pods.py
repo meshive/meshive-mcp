@@ -51,7 +51,7 @@ _NEW_POD_ARG_DOCS = {
 }
 
 _Workspace = Annotated[str | None, Field(description="Workspace id from the workspaces tool (a label also works).")]
-_TemplateId = Annotated[int, Field(description="Template id from the templates tool.")]
+_TemplateId = Annotated[int | str | str, Field(description="Template name or id, from the templates tool.")]
 _GpuModel = Annotated[str | None, Field(description="GPU model from the gpus tool. Omit it for a CPU pod.")]
 _CpuLine = Annotated[str | None, Field(description=(
     "CPU pods only: a `cpu_line` value from the cpus tool. Default: the cheapest line that fits."))]
@@ -208,7 +208,7 @@ _ModelSet = Annotated[str | None, Field(description=(
     "takes longer, often several minutes. The estimate shows the set as `model_set` with its file count, size and "
     "minimum GPU memory. If a file can't be added, no pod is created (model_set_unavailable) and the files already "
     "added are reused next time."))]
-_HfTokenId = Annotated[int | None, Field(description=(
+_HfTokenId = Annotated[int | str | None, Field(description=(
     "For Quick Deploy templates whose model set is gated on Hugging Face (the model_sets tool shows "
     "`hf_token_required` and `gated_sources`): the id of a workspace token from the source_credentials tool whose "
     "Hugging Face account accepted the model's license. The set's files download with that token, so the user must "
@@ -786,7 +786,7 @@ def register(server: MCPServer) -> None:
     @meshive_tool(server, "update_pod", title="Edit Pod", annotations=DESTRUCTIVE, arg_docs={
         "pod": POD_ARG_CONFIRM,
         "name": "New display name. Renaming alone doesn't restart the pod.",
-        "template_id": "Template id (templates tool) to move the pod to.",
+        "template_id": "Template name or id (templates tool) to move the pod to.",
         "rental_type": '"demand" or "spot".',
         "gpu_model": "GPU pods: new GPU model from the gpus tool.",
         "gpu_vram_gb": "GPU pods: VRAM of the GPU in GB, as `vram_gb` in the gpus tool.",
@@ -818,7 +818,7 @@ def register(server: MCPServer) -> None:
         "enable_folder_saving": "true adds the uploader to an older pod that has none; restarts a running pod once.",
     })
     async def update_pod(ctx: Context[Any, Any], pod: str, workspace: str | None = None, name: str | None = None,
-                         template_id: int | None = None, rental_type: str | None = None,
+                         template_id: int | str | None = None, rental_type: str | None = None,
                          gpu_model: str | None = None, gpu_vram_gb: int | None = None, gpu_count: int | None = None,
                          vcpu: int | None = None, ram_gb: int | None = None, cpu_line: str | None = None,
                          env: dict[str, str] | None = None, secret_keys: list[str] | None = None,

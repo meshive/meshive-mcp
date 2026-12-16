@@ -252,7 +252,7 @@ async def test_a_previous_run_whose_output_is_gone_has_no_text(mcp_client, fake,
 async def test_logs_without_a_previous_run(mcp_client, fake, with_key):
     body = _payload(await mcp_client.call_tool("logs", {"workspace": WS, "pod": "pod-1"}))
     assert body["previous"] is None and body["note"] == UNTRUSTED
-    task = _payload(await mcp_client.call_tool("logs", {"task": "task-1"}))
+    task = _payload(await mcp_client.call_tool("logs", {"task": "task_1"}))
     assert "previous" not in task and task["note"] == UNTRUSTED
 
 

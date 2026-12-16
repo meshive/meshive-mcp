@@ -185,7 +185,7 @@ def _pod(name: str, status: str = "running", *, downloader: bool = False, same_n
 
 # --- Hosting ------------------------------------------------------------------------------------------------
 
-MACHINE_ID = "mac-1"
+MACHINE_ID = "6f1c2d3e-0000-4000-8000-000000000001"
 # Secrets of the host surface — they may appear only in a confirmed machine_credentials / host_install_command answer.
 HOST_SSH_PASSWORD = "host-ssh-pw-5"
 HOST_IPMI_PASSWORD = "host-ipmi-pw-6"
@@ -215,14 +215,14 @@ def _window(wid: int, machine_id: str, *, start: timedelta, end: timedelta, star
 
 
 def default_windows() -> dict[str, list[dict]]:
-    """Windows of every status on mac-1 (7 upcoming, 8 in progress, 9 overdue, 10 expired, 11 done), one on mac-2."""
+    """Windows of every status on 6f1c2d3e-0000-4000-8000-000000000001 (7 upcoming, 8 in progress, 9 overdue, 10 expired, 11 done), one on 6f1c2d3e-0000-4000-8000-000000000002."""
     h = timedelta(hours=1)
     return {MACHINE_ID: [_window(7, MACHINE_ID, start=72 * h, end=75 * h),
                          _window(8, MACHINE_ID, start=-2 * h, end=2 * h, started=True, emergency=True, reason="PSU"),
                          _window(9, MACHINE_ID, start=-1 * h, end=3 * h, reason="Fan"),
                          _window(10, MACHINE_ID, start=-5 * h, end=-1 * h, reason="Old"),
                          _window(11, MACHINE_ID, start=-30 * h, end=-26 * h, started=True, done=True, reason="Done")],
-            "mac-2": [_window(12, "mac-2", start=96 * h, end=99 * h, reason="Disk")]}
+            "6f1c2d3e-0000-4000-8000-000000000002": [_window(12, "6f1c2d3e-0000-4000-8000-000000000002", start=96 * h, end=99 * h, reason="Disk")]}
 
 
 def _activity_event(i: int) -> dict:
@@ -817,7 +817,7 @@ class FakeMeshive:
     # --- Hosting ---
     async def list_machines(self):
         self._rec("list_machines")
-        return [Machine.from_dict(_machine(MACHINE_ID, "gpu-box", unread=2)), Machine.from_dict(_machine("mac-2", "spare"))]
+        return [Machine.from_dict(_machine(MACHINE_ID, "gpu-box", unread=2)), Machine.from_dict(_machine("6f1c2d3e-0000-4000-8000-000000000002", "spare"))]
 
     async def get_machine(self, machine_id):
         self._rec("get_machine", machine_id)
@@ -953,7 +953,7 @@ class FakeMeshive:
         elif kind == "ipmi":
             body["ipmi"] = {"username": "ADMIN", "password": HOST_IPMI_PASSWORD, "status": "ok"}
         else:
-            body["grafana"] = {"url": "https://grafana.example/d/mac-1", "username": "viewer",
+            body["grafana"] = {"url": "https://grafana.example/d/6f1c2d3e-0000-4000-8000-000000000001", "username": "viewer",
                                "password": HOST_GRAFANA_PASSWORD}
         return MachineCredentials.from_dict(body)
 

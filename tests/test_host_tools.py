@@ -86,7 +86,7 @@ async def test_machine_detail_reads_disk_warnings_with_an_older_sdk(mcp_client, 
 
 async def test_machine_list_items_carry_unread_messages(mcp_client, fake, with_key):
     body = _payload(await mcp_client.call_tool("machines", {}))
-    assert [(m["machine_id"], m["unread_messages"]) for m in body["items"]] == [(MACHINE_ID, 2), ("mac-2", 0)]
+    assert [(m["machine_id"], m["unread_messages"]) for m in body["items"]] == [(MACHINE_ID, 2), ("6f1c2d3e-0000-4000-8000-000000000002", 0)]
     assert not _calls(fake, "list_maintenance")
 
 
@@ -320,7 +320,7 @@ async def test_maintenance_descriptions_say_windows_start_by_themselves(mcp_clie
 async def test_maintenance_window_that_is_not_the_users_is_not_found(mcp_client, fake, with_key):
     result, body = await _call(mcp_client, "maintenance_window", {"maintenance_id": 999, "action": "cancel"})
     assert result.is_error and body["code"] == "not_found" and "machines tool" in body["next_step"]
-    assert [c[1] for c in _calls(fake, "list_maintenance")] == [(MACHINE_ID,), ("mac-2",)]
+    assert [c[1] for c in _calls(fake, "list_maintenance")] == [(MACHINE_ID,), ("6f1c2d3e-0000-4000-8000-000000000002",)]
 
 
 @pytest.mark.parametrize("action,extra,method,sent", [
@@ -471,7 +471,7 @@ async def test_delete_machine_preview_with_a_grace_period(mcp_client, fake, with
     body = _payload(await mcp_client.call_tool("delete_machine", {"machine": MACHINE_ID}))
     assert body["confirmed"] is False and body["check"]["mode"] == "grace_period"
     assert body["question"] == (
-        "Remove machine 'gpu-box' (mac-1)? 2 workload pod(s), 1 serverless replica(s) and 1 storage volume(s) of other "
+        "Remove machine 'gpu-box' (6f1c2d3e-0000-4000-8000-000000000001)? 2 workload pod(s), 1 serverless replica(s) and 1 storage volume(s) of other "
         "users run on it: a 48-hour grace period starts and their workspaces are emailed; after it, what is left is "
         "force-removed and local volume data is lost. Powering the machine off or removing the agent during the grace "
         "period blocks new machine registrations for 3 months. Its 2 unfinished maintenance window(s) are cancelled. "
@@ -483,7 +483,7 @@ async def test_delete_machine_preview_without_other_users(mcp_client, fake, with
     fake["setup"] = lambda inst: inst.delete_check.update(mode="immediate", podCount=0, servingReplicaCount=0, pvCount=0,
                                                           pendingMaintenanceCount=0)
     body = _payload(await mcp_client.call_tool("delete_machine", {"machine": MACHINE_ID}))
-    assert body["question"] == ("Remove machine 'gpu-box' (mac-1)? Nothing of other users runs on it, so removal starts "
+    assert body["question"] == ("Remove machine 'gpu-box' (6f1c2d3e-0000-4000-8000-000000000001)? Nothing of other users runs on it, so removal starts "
                                 "now. This can't be undone.")
 
 
@@ -583,7 +583,7 @@ async def test_mark_host_messages_read_needs_no_confirm(mcp_client, fake, with_k
     ("ssh", HOST_SSH_PASSWORD, {"host": "203.0.113.9", "port": 2222, "username": "meshive",
                                 "command": "ssh meshive@203.0.113.9 -p 2222", "is_verified": True}),
     ("ipmi", HOST_IPMI_PASSWORD, {"username": "ADMIN", "status": "ok"}),
-    ("grafana", HOST_GRAFANA_PASSWORD, {"url": "https://grafana.example/d/mac-1", "username": "viewer"}),
+    ("grafana", HOST_GRAFANA_PASSWORD, {"url": "https://grafana.example/d/6f1c2d3e-0000-4000-8000-000000000001", "username": "viewer"}),
 ])
 async def test_machine_credentials_preview_reveals_nothing_and_confirm_reveals_once(mcp_client, fake, with_key, kind,
                                                                                     secret, fields):

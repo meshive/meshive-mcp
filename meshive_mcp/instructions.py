@@ -49,8 +49,8 @@ needs the same separate data-loss consent (allow_data_loss).
 Locked ports: an endpoint's `access` is internal, locked or unlocked. A 401 from a locked port is the lock working, \
 not a fault: never restart, edit or delete a pod for it.
 
-Names: show display names (workspace_name or label; pods/storage: user_alias). Use ids only for tool calls unless \
-asked. If names clash, ask which workspace, showing owner_emails and member_role; never pick one.
+Names: show display names (workspace_name or label; pods/storage: user_alias), not ids, unless asked. Tools take \
+either. If names clash, ask which workspace, showing owner_emails and member_role; never pick one.
 
 Errors carry `code`, `message` and `next_step`; \
 follow `next_step` literally, especially the waiting instructions on `rate_limited`.
