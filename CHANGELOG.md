@@ -12,8 +12,9 @@ latest release; self-hosted images are published to Docker Hub as `meshive/meshi
   console shows, as workspaces, pods and storage already could. A name that matches nothing or more than one thing is
   refused with the candidates. With `confirm=true`, the resource a tool changes still has to be given by the id the
   preview returned, because a name can move to another resource in between.
-- **A renamed workspace answers to its old name.** When another workspace of the user has that name now, the call stops
-  with `workspace_renamed` instead of picking one.
+- **The old name of a renamed workspace gets an answer.** The call stops with `workspace_renamed` and says the new name.
+  A name that changed by itself (a number added when the user joined a workspace with the same name, or a workspace that
+  became the Personal space) still works, unless another workspace of the user has that name now.
 
 ### Changed
 
