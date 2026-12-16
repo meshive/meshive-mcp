@@ -840,7 +840,7 @@ async def test_update_workspace_without_confirm_only_checks_the_name(mcp_client,
     body = _payload(await mcp_client.call_tool("update_workspace", RENAME))
     assert body["confirmed"] is False and body["action"] == "update_workspace"
     assert body["workspace"] == WS and body["current_name"] == "research" and body["name"] == "lab-2"
-    assert "'research' to 'lab-2'" in body["question"] and "Other members see the new name" in body["question"]
+    assert "'research' to 'lab-2'" in body["question"] and "use the old name will stop" in body["question"]
     assert body["operation_id"] and "Reuse this operation_id" in body["next_step"]
     assert _calls(fake, "estimate_workspace_update") == [("estimate_workspace_update", (WS,), {"name": "lab-2"})]
     assert not _calls(fake, "update_workspace") and not _calls(fake, "list_workspaces")  # an id needs no lookup
@@ -972,7 +972,7 @@ async def test_workspace_tool_descriptions(mcp_client):
     assert update.annotations.destructive_hint is False and delete.annotations.destructive_hint is True
     assert set(update.input_schema["required"]) == {"workspace", "name"}
     assert set(delete.input_schema["required"]) == {"workspace"}
-    assert "63 characters" in update.description and "every member sees the new name" in update.description
+    assert "63 characters" in update.description and "old name stop with an error" in update.description
     assert "can't be undone" in delete.description and "workspace_not_empty" in delete.description
     assert "finished ones too" in delete.description and "`blockers`" in delete.description
     for tool in (update, delete):

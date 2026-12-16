@@ -247,7 +247,7 @@ def register(server: MCPServer) -> None:
     async def update_workspace(ctx: Context[Any, Any], workspace: str, name: str, confirm: bool = False,
                                operation_id: str | None = None) -> dict[str, Any]:
         """Rename a workspace (it needs the admin or billing role). Only the name changes: the id stays, so whatever uses
-        the id keeps working, and every member sees the new name.
+        the id keeps working. Scripts and tools that use the old name stop with an error, other members' too.
         `workspace` is required and never picked for you: pass its id, or its label for the preview.
         `name` is at most 63 characters and must differ from the names of the user's other workspaces (name_taken).
         With confirm=false (default) it only checks the name and changes nothing; call again with the workspace id and
@@ -262,7 +262,7 @@ def register(server: MCPServer) -> None:
                 est = await call(client.estimate_workspace_update, ws, name=name)
                 return _preview_by_id("update_workspace", ws, to_dict(est),
                                       f"Rename the workspace '{est.current_name}' to '{est.name}'? "
-                                      "Other members see the new name too.")
+                                      "Scripts that use the old name will stop with an error, other members' too.")
             updated = await call(client.update_workspace, ws, name=name)
         out = to_dict(updated)
         out["next_step"] = (f"The workspace is now named '{updated.name}'. Keep using its returned workspace id for calls: "
