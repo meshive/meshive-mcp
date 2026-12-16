@@ -3,7 +3,7 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
-## Unreleased
+## v1.16.0
 
 Workspace secrets: an API key or token the user saved once in a workspace is used by name in an environment variable
 instead of being pasted again. Tool names are unchanged; `source_credentials` and `delete_credential` take a new
