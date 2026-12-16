@@ -14,6 +14,7 @@ import httpx
 from meshive._config import resolve_base_url
 from starlette.responses import JSONResponse
 
+from .secret_refs import is_secret_ref
 from .serialize import mask_webhook_url, secret_webhook_prefix
 from .settings import settings
 
@@ -239,6 +240,14 @@ def _mask_receiver(match):
     return mask_webhook_url(url)[0] if secret_webhook_prefix(url) else url
 
 
+def _is_reference_target(value) -> bool:
+    """What a reference points at, as the API describes it: {"kind": "secret" | "hf_token", "name", "missing"}."""
+    return (isinstance(value, dict) and value.get("kind") in ("secret", "hf_token")
+            and set(value) <= {"kind", "name", "missing"}
+            and (value.get("name") is None or isinstance(value.get("name"), str))
+            and isinstance(value.get("missing", False), bool))
+
+
 def public_result(result):
     """Redact known credentials before creating either representation of an OAuth tool result."""
     def clean(value):
@@ -246,8 +255,13 @@ def public_result(result):
             marked = value.get("is_secret") is True or value.get("isSecret") is True
             cleaned = {}
             for key, item in value.items():
-                sensitive = isinstance(key, str) and key.replace("_", "").lower() in _SECRET_FIELDS
-                cleaned[key] = "[redacted]" if sensitive or (marked and key == "value") else clean(item)
+                # A reference to a saved value ("{{secret:NAME}}") names it and isn't the value, and neither is what a
+                # reference points at ({kind, name, missing}): both stay, also under a secret-looking key (API_KEY).
+                names_only = is_secret_ref(item) or _is_reference_target(item)
+                sensitive = (isinstance(key, str) and key.replace("_", "").lower() in _SECRET_FIELDS
+                             and not names_only)
+                hidden = marked and key == "value" and not is_secret_ref(item)
+                cleaned[key] = "[redacted]" if sensitive or hidden else clean(item)
             return cleaned
         if isinstance(value, list):
             return [clean(item) for item in value]

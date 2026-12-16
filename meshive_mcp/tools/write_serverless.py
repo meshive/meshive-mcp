@@ -292,7 +292,9 @@ def register(server: MCPServer) -> None:
         """Register a Hugging Face model for serving and return its `registration_id` for deploy_serving. It costs nothing:
         the model downloads only when deployed. Run detect_model first; registering the same repo again returns the
         existing registration. Leave `framework` out: text models run on vllm, and sglang is refused. `hf_token_id`
-        (from source_credentials) is for private repos. Left out, `framework` and the input types are read from the
+        (from source_credentials) is for private repos. Where workspace secrets are available, the model points at
+        that saved token: a new value saved in the console applies to its next replicas, and deleting the token stops
+        new replicas until the model is registered again with another token. Left out, `framework` and the input types are read from the
         Hugging Face repo, as in the console; when the repo doesn't say, it answers modality_required."""
         modalities = None if takes_image is None else (["text", "image"] if takes_image else ["text"])
         async with meshive_client(ctx) as client:
@@ -493,7 +495,7 @@ def register(server: MCPServer) -> None:
         "image": "Container image to run in. Pass this or `template_id`.",
         "template_id": "Template id from the templates tool, instead of `image`.",
         "requirements": "Extra pip packages, as the text of a requirements.txt.",
-        "env": "Environment variables, as {name: value}.",
+        "env": ("Environment variables, as {name: value}. A value saved in the workspace is used by name, never copied: \"{{secret:NAME}}\" or \"{{hf_token:ID}}\" (source_credentials lists them); such a variable is secret by itself."),
         "secret_keys": "Names of the `env` variables that are secret.",
         "args": "Arguments passed to the script, as a list of strings.",
         "gpu_model": 'GPU task: a model from the gpus tool with rental_type "task". Pass this or `cpu_preset`.',

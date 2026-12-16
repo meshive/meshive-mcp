@@ -177,8 +177,8 @@ def _outputs(task: Any) -> dict[str, Any] | None:
 
 
 # How a task was submitted and the split of its price: the detail shows them, list items don't.
-_DETAIL_ONLY = ("args", "env", "secret_env_keys", "output_bucket_id", "project", "compute_rate_per_hour",
-                "compute_rate_per_hour_display", "storage_rate_per_hour", "storage_rate_per_hour_display",
+_DETAIL_ONLY = ("args", "env", "secret_env_keys", "env_secret_refs", "output_bucket_id", "project",
+                "compute_rate_per_hour", "compute_rate_per_hour_display", "storage_rate_per_hour", "storage_rate_per_hour_display",
                 "total_rate_per_hour", "total_rate_per_hour_display", "task_storage_gb", "disk_billed_separately",
                 "log_retention_days", "webhook_url", "fetch_started_at", "fetch_completed_at", "fetch_progress")
 # Where the task runs is the platform's business, never the agent's.
@@ -293,7 +293,9 @@ def register(server: MCPServer) -> None:
         nothing was saved — check with download_links(task=...).
         With `task`, the detail also shows how it was submitted: `image`/`template_id`, hardware,
         `max_duration_seconds`, `args`, `env` (non-secret values only; `secret_env_keys` names the secret ones, whose
-        values are never returned; env is empty for workspace viewers), `input_assets` (with `paths`/`strip_prefix`),
+        values are never returned, except a reference to a saved value such as "{{secret:NAME}}", which is shown and
+        can be passed again as is, with `env_secret_refs` saying what it points at; env is empty for workspace
+        viewers), `input_assets` (with `paths`/`strip_prefix`),
         `project`, `output_bucket_id` (null = Meshive storage) and `webhook_url`. To run it again, pass image or
         template_id, hardware, args, env, webhook_url, the input assets (with target_dir, paths, strip_prefix; not
         the one with is_project), the project (its asset_id as `asset`, entrypoint, requirements_path) and the output

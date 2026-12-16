@@ -65,11 +65,13 @@ _LocalVolumes = Annotated[list[dict[str, Any]] | None, Field(description=(
     '"/scratch", "size_gb": 50}] with optional "encrypted", "usage_warning" and "usage_warning_threshold" (0-1). Each '
     "needs at least 10 GiB and spot pods can't have one. It is billed hourly by size until it is deleted, also while "
     "the pod is stopped and after the pod is deleted unless delete_pod lists it; the estimate includes it as "
-    "`breakdown.local_storage`."))]
+    '`breakdown.local_storage`. "size_mode": "flexible" instead of "size_gb" starts it at 10 GiB and grows it as it '
+    'fills (billed at its current size), up to an optional "max_size_gb". "delete_with_pod": true records that the '
+    "user wants it deleted with the pod; delete_pod still deletes only the storage it lists."))]
 _Env = Annotated[dict[str, str] | None, Field(description=(
     "Environment variables; template variables the template leaves blank need a value, except a Hugging Face token "
     "(HF_TOKEN): it's only needed for gated or private repos or Hub uploads and is left out when blank, so don't ask "
-    "for one to run a public model. `secret_keys` names the secret ones."))]
+    "for one to run a public model. `secret_keys` names the secret ones. A value saved in the workspace is used by name, never copied: \"{{secret:NAME}}\" or \"{{hf_token:ID}}\" (source_credentials lists them); such a variable is secret by itself."))]
 _SecretKeys = Annotated[list[str] | None, Field(description="Names of the `env` variables that are secret.")]
 _Ports = Annotated[list[Any] | None, Field(description=(
     'Opens new ports: a list like [8888, {"port": 6006, "name": "tb", "external": false}]. A port is exposed over '
@@ -792,7 +794,7 @@ def register(server: MCPServer) -> None:
         "vcpu": "vCPUs for the whole pod, one of the sizes the console offers.",
         "ram_gb": "RAM for the whole pod in GiB, one of the sizes the console offers.",
         "cpu_line": "CPU pods: a `cpu_line` value from the cpus tool.",
-        "env": "Environment variables to set or add, as {name: value}.",
+        "env": ("Environment variables to set or add, as {name: value}. A value saved in the workspace is used by name, never copied: \"{{secret:NAME}}\" or \"{{hf_token:ID}}\" (source_credentials lists them); such a variable is secret by itself."),
         "secret_keys": "Names of the `env` variables that are secret.",
         "remove_env": "Names of variables the user added, to remove. Template variables can't be removed.",
         "ports": 'New ports to open: a list like [8888, {"port": 6006, "name": "tb", "external": false}].',
@@ -803,7 +805,8 @@ def register(server: MCPServer) -> None:
         "volumes": ('Existing storage to attach: [{"storage": pv_name, "mount_path": "/data"}]. Network storage, or '
                     "local storage on the pod's current machine."),
         "local_volumes": ('New local storage to create: [{"name": "scratch", "mount_path": "/scratch", "size_gb": '
-                          "50}], at least 10 GiB each, billed hourly until deleted."),
+                          '50}], at least 10 GiB each, billed hourly until deleted. "size_mode": "flexible" (no '
+                          '"size_gb") grows it as it fills, up to an optional "max_size_gb".'),
         "detach_storages": "pv_names to detach; the storage and its data stay.",
         "allow_node_migration": ("true only after the user agreed to move the pod to another machine (after "
                                  "node_migration_required)."),

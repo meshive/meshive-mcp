@@ -14,6 +14,7 @@ from pydantic import Field
 
 from ..client import meshive_client
 from ..errors import invalid_argument, tool_error
+from ..secret_refs import is_secret_ref
 from ..serialize import to_dict
 from ..workspace import needs_input, resolve_many
 from ._common import DESTRUCTIVE, call, meshive_tool, preview
@@ -30,7 +31,7 @@ _SEMANTIC_KEYS = {"role", "path", "expect", "include", "required", "cardinality"
 # The lists templates(template=id) returns use a few other key names: renamed to the write name, or dropped where
 # they only describe the stored item (whether a value is stored, the Connect port, the port's row id).
 _READ_RENAMES = {"env": {"auto_generated": "auto_generate"}, "volume_mounts": {"mount_path": "path"}}
-_READ_ONLY_KEYS = {"env": {"value_set"}, "ports": {"connect", "template_port_id"}}
+_READ_ONLY_KEYS = {"env": {"value_set", "secret_ref"}, "ports": {"connect", "template_port_id"}}
 # What save_template returns of the saved template besides the template itself.
 _SAVE_FIELDS = ("workspace", "action", "removed_envs", "removed_ports", "replayed")
 _OFFICIAL_STEP = ("Official templates can't be changed or deleted; nothing was changed. Don't retry. To change its "
@@ -64,7 +65,8 @@ async def _custom_call(client: Any, template_id: int, ws: str, fn: Any, *args: A
 _Env = Annotated[list[dict[str, Any]] | None, Field(description=(
     '[{"key": "HF_HOME", "value": "/data/hf"}] with optional "secret", "auto_generate", "show_on_connect" and '
     '"from_image" (booleans; "from_image" marks a variable the image declares). A secret takes no "value": "auto_generate": true gives each pod a random one; otherwise it is '
-    "given at create_pod time, or the value the template stores is kept. " + _REPLACES + "."))]
+    "given at create_pod time, or the value the template stores is kept. A value saved in the workspace is used by "
+    'name instead: "value": "{{secret:NAME}}" (or "{{hf_token:ID}}"; see source_credentials). ' + _REPLACES + "."))]
 _Ports = Annotated[list[dict[str, Any]] | None, Field(description=(
     '[{"port": 8888, "name": "jupyter", "external": true}] with optional "locked" for a public port; '
     + _REPLACES + "."))]
@@ -125,11 +127,13 @@ def _check_items(items: list[dict[str, Any]] | None, arg: str, allowed: set[str]
 def _check_secrets(env: list[dict[str, Any]] | None) -> None:
     for item in env or []:
         value = item.get("value")
-        if item.get("secret") is True and value is not None and str(value) != "":
+        # A reference to a saved value ("{{secret:NAME}}") names it; it isn't the value, so a secret may carry one.
+        if item.get("secret") is True and value is not None and str(value) != "" and not is_secret_ref(value):
             raise tool_error("secret_value_not_accepted", f"The secret variable '{item.get('key')}' has a value.",
                              "Nothing was saved. Leave the secret's value out: with auto_generate each pod gets a "
-                             "random value; otherwise the value is given at create_pod time (env + secret_keys) or "
-                             "typed in the console. Never ask the user to paste a secret here.",
+                             "random value; a value saved in the workspace is used by name (\"{{secret:NAME}}\", see "
+                             "source_credentials); otherwise the value is given at create_pod time (env + secret_keys) "
+                             "or typed in the console. Never ask the user to paste a secret here.",
                              key=item.get("key"))
 
 

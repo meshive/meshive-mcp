@@ -5,7 +5,7 @@ import json
 
 import pytest
 from meshive.exceptions import MeshiveAPIError, NotFoundError, PermissionDeniedError
-from meshive.models import (Asset, AssetFileList, AssetStorage, AssetStorageSetting, AssetSubsetCopy,
+from meshive.models import (HfTokenReferences, SecretUsage, WorkspaceSecret, Asset, AssetFileList, AssetStorage, AssetStorageSetting, AssetSubsetCopy,
                             BucketAssetRegistered, BucketListing, CredentialUsage, RegistryLoginUsage, ResourceAction,
                             StorageCredential, StorageCredentialDeleteCheck, SubsetPreview)
 
@@ -57,6 +57,11 @@ def settings_fake(monkeypatch):
                          "fileCount": 40, "totalTrackedBytes": GIB, "isWorkspaceDefault": True,
                          "blockers": {"runningPods": [{"name": "p"}], "runningTasks": []}},
         "hf_usage": [{"assetExternalId": "asset_hf", "name": "llama", "activePodCount": 2}],
+        "secrets": [{"id": 3, "name": "WANDB_API_KEY", "usedBy": {"pods": 1, "tasks": 0, "templates": 1},
+                     "valueUpdatedAt": "2026-12-10T00:00:00Z"}],
+        "secret_usage": {"pods": [{"podName": "trainer-0", "userAlias": "trainer", "status": "running"}],
+                         "tasks": [], "templates": [{"id": 51, "name": "train"}]},
+        "hf_refs": {"pods": [], "tasks": [], "templates": [], "models": []},
         # Operation records by operation_id; any other id has none.
         "operations": {},
     }
@@ -137,6 +142,18 @@ def settings_fake(monkeypatch):
         self._rec("check_storage_credential_delete", credential_id, workspace)
         return StorageCredentialDeleteCheck.from_dict(state["delete_check"])
 
+    async def list_secrets(self, workspace):
+        self._rec("list_secrets", workspace)
+        return [WorkspaceSecret.from_dict(s) for s in state["secrets"]]
+
+    async def get_secret_usage(self, secret_id, workspace):
+        self._rec("get_secret_usage", secret_id, workspace)
+        return SecretUsage.from_dict(state["secret_usage"])
+
+    async def get_hf_token_references(self, token_id, workspace):
+        self._rec("get_hf_token_references", token_id, workspace)
+        return HfTokenReferences.from_dict(state["hf_refs"])
+
     def _deleter(name):
         async def delete(self, credential_id, workspace, **kw):
             self._rec(name, credential_id, workspace, **kw)
@@ -148,9 +165,10 @@ def settings_fake(monkeypatch):
     fns = [get_asset, browse_reference_objects, list_asset_detail_files, register_bucket_objects,
            register_bucket_prefix, preview_reference_subset, fetch_reference_subset, get_asset_storage,
            list_storage_credentials, get_asset_storage_setting, set_asset_storage_setting, get_hf_token_usage,
-           get_civitai_key_usage, get_registry_login_usage, check_storage_credential_delete, get_operation]
+           get_civitai_key_usage, get_registry_login_usage, check_storage_credential_delete, get_operation,
+           list_secrets, get_secret_usage, get_hf_token_references]
     fns += [_deleter(n) for n in ("delete_hf_token", "delete_civitai_key", "delete_registry_login",
-                                  "delete_storage_credential")]
+                                  "delete_storage_credential", "delete_secret")]
     for fn in fns:
         monkeypatch.setattr(FakeMeshive, fn.__name__, fn, raising=False)
     return state
@@ -593,3 +611,68 @@ async def test_a_glob_with_a_name_it_cant_hold_is_refused_before_any_call(mcp_cl
                                                                 "paths": ["train/*.jpg", "my file.txt"]}))
     assert body["code"] == "invalid_argument" and "separate call" in body["message"]
     assert not _calls(fake, "preview_reference_subset") and not _calls(fake, "get_asset")
+
+
+# --- workspace secrets and what points at a saved Hugging Face token -----------------------------------------------
+
+async def test_source_credentials_lists_secrets_by_name(mcp_client, fake, with_key, settings_fake):
+    body = _payload(await mcp_client.call_tool("source_credentials", {}))
+    assert body["secrets"] == [{"secret_id": 3, "name": "WANDB_API_KEY",
+                                "used_by": {"pods": 1, "tasks": 0, "templates": 1},
+                                "value_updated_at": "2026-12-10T00:00:00+00:00"}]
+    assert "secrets_note" not in body
+
+
+async def test_source_credentials_on_an_sdk_or_server_without_secrets(mcp_client, fake, with_key, settings_fake,
+                                                                       monkeypatch):
+    monkeypatch.delattr(FakeMeshive, "list_secrets")
+    body = _payload(await mcp_client.call_tool("source_credentials", {}))
+    assert body["secrets"] is None and "doesn't list saved secrets" in body["secrets_note"]
+    assert body["hf_tokens"][0]["label"] == "hf-main"
+
+
+async def test_source_credentials_shows_what_uses_a_secret(mcp_client, fake, with_key, settings_fake):
+    body = _payload(await mcp_client.call_tool("source_credentials", {"kind": "secret", "credential_id": 3}))
+    assert body["label"] == "WANDB_API_KEY" and body["workspace"] == WS
+    assert body["pods"] == [{"pod_name": "trainer-0", "name": "trainer", "status": "running"}]
+    assert body["templates"] == [{"template_id": 51, "name": "train"}] and body["tasks"] == []
+    missing = _payload(await mcp_client.call_tool("source_credentials", {"kind": "secret", "credential_id": 99}))
+    assert missing["code"] == "credential_not_found"
+
+
+async def test_a_tokens_usage_adds_env_users_and_models(mcp_client, fake, with_key, settings_fake):
+    settings_fake["hf_refs"] = {"pods": [{"podName": "vllm-1-0", "userAlias": "vllm-1", "status": "running"}],
+                                "tasks": [], "templates": [],
+                                "models": [{"registrationId": 77, "name": "llama", "servings": 1, "runningServings": 1}]}
+    body = _payload(await mcp_client.call_tool("source_credentials", {"kind": "hf_token", "credential_id": 4}))
+    assert body["assets"][0]["asset_id"] == "asset_hf"
+    assert body["pods"][0]["name"] == "vllm-1"
+    assert body["models"] == [{"registration_id": 77, "name": "llama", "servings": 1, "running_servings": 1}]
+
+    preview = _payload(await mcp_client.call_tool("delete_credential", {"kind": "hf_token", "credential_id": 4,
+                                                                        "workspace": WS}))
+    assert "1 asset linked" in preview["question"]
+    assert ("1 pod and 1 serving model use it, and every start from then on fails until its environment variable "
+            "is changed and the model is registered again with another token.") in preview["question"]
+    assert "What is already running keeps the value it started with." in preview["question"]
+
+
+async def test_delete_credential_previews_a_secret_then_deletes(mcp_client, fake, with_key, settings_fake):
+    args = {"kind": "secret", "credential_id": 3, "workspace": WS}
+    body = _payload(await mcp_client.call_tool("delete_credential", args))
+    assert body["confirmed"] is False and not _calls(fake, "delete_secret")
+    assert body["question"].startswith("Delete the secret 'WANDB_API_KEY'? 1 pod and 1 template use it, and every "
+                                       "start from then on fails until their environment variables are changed.")
+    assert "What is already running keeps the value it started with." in body["question"]
+    done = _payload(await mcp_client.call_tool("delete_credential", {**args, "confirm": True,
+                                                                     "operation_id": body["operation_id"]}))
+    assert _calls(fake, "delete_secret")[0] == ("delete_secret", (3, WS), {"idempotency_key": body["operation_id"]})
+    assert done["deleted"] is True and "same name" in done["next_step"]
+
+
+async def test_deleting_a_secret_nothing_uses(mcp_client, fake, with_key, settings_fake):
+    settings_fake["secret_usage"] = {"pods": [], "tasks": [], "templates": []}
+    body = _payload(await mcp_client.call_tool("delete_credential", {"kind": "secret", "credential_id": 3,
+                                                                     "workspace": WS}))
+    assert "Nothing uses it." in body["question"]
+

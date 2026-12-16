@@ -16,6 +16,7 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 from . import money
+from .secret_refs import is_secret_ref
 
 _DROP = {"raw"}
 # Fields per dataclass that aren't sent to the model. Credit's paid/bonus are leftovers of the split from before free credits were retired (2026-10) —
@@ -269,18 +270,22 @@ def to_dict(obj: Any) -> Any:
         # carry the whole Pod too, so they're blocked here. Only the pods tool with show_secrets=true fills the values back in.
         if cls == "ConnectCredential" and getattr(obj, "is_secret", False):
             out["value"] = None
-        # A template's secret env value is never shown, whatever the server sent; `value_set` says one is stored.
+        # A template's secret env value is never shown, whatever the server sent; `value_set` says one is stored. A
+        # reference to a saved value ("{{secret:NAME}}") is a name, not the value, so it stays (`secret_ref` says what
+        # it points at).
         if cls == "TemplateEnv":
-            if getattr(obj, "secret", False):
+            if getattr(obj, "secret", False) and not is_secret_ref(getattr(obj, "value", None)):
                 out["value"] = None
             out["value_set"] = obj.value_set
         # A task's env as submitted: only the values that aren't secret (the server sends "***" for a secret one,
-        # and `secret_env_keys` names them), in every response that carries a Task.
+        # and `secret_env_keys` names them), in every response that carries a Task. A secret variable whose value is a
+        # reference to a saved value ("{{secret:NAME}}") stays: it names the value, it isn't the value.
         # `env` is a property over the raw response (not a dataclass field) from SDK 1.11 on; older SDKs had a field.
         env = getattr(obj, "env", None) if cls == "Task" else None
         if isinstance(env, dict):
             secret = set(getattr(obj, "secret_env_keys", None) or ())
-            out["env"] = {str(k): to_dict(v) for k, v in env.items() if k not in secret and v != "***"}
+            out["env"] = {str(k): to_dict(v) for k, v in env.items()
+                          if is_secret_ref(v) or (k not in secret and v != "***")}
         # Who can reach the port: internal (inside the workspace only), locked (signed-in workspace members and the
         # port's access keys) or unlocked (anyone with the URL). The SDK works it out; it isn't a dataclass field.
         if cls == "PodEndpoint":

@@ -210,4 +210,6 @@ VARIANTS = (
     write("delete_credential", "delete_civitai_key", ADMIN, "remove a CivitAI credential", workspace=WS, kind="civitai_key", credential_id=9, **YES),
     write("delete_credential", "delete_registry_login", ADMIN, "remove a registry login", workspace=WS, kind="registry_login", credential_id=3, **YES),
     write("delete_credential", "delete_storage_credential", ADMIN, "remove a bucket connection", workspace=WS, kind="bucket", credential_id=7, **YES),
+    read("source_credentials", "get_secret_usage", ADMIN, workspace=WS, kind="secret", credential_id=3, delivery="metadata"),
+    write("delete_credential", "delete_secret", ADMIN, "delete a saved secret", workspace=WS, kind="secret", credential_id=3, **YES),
 )

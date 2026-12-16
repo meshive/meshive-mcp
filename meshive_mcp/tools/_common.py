@@ -127,7 +127,8 @@ _WRITES |= {"cancel_inference_request", "create_webhook", "update_webhook", "tes
 # Making assets from a connected bucket, copying files out of a bucket folder, deleting a saved credential or bucket
 # connection, and choosing where task outputs go by default.
 _WRITES |= {"register_bucket_objects", "register_bucket_prefix", "fetch_reference_subset", "delete_hf_token",
-            "delete_civitai_key", "delete_registry_login", "delete_storage_credential", "set_asset_storage_setting"}
+            "delete_civitai_key", "delete_registry_login", "delete_storage_credential", "set_asset_storage_setting",
+            "delete_secret"}
 # Removing a member, canceling an invitation, and changing the account's display name.
 _WRITES |= {"remove_member", "cancel_invite", "update_profile"}
 # Setting a hosted GPU machine's fan curve.
