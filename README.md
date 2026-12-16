@@ -160,7 +160,7 @@ Clients that only support stdio can bridge with the generic `mcp-remote` shim:
 
 | Area | Tools |
 | --- | --- |
-| Account and billing | `account` (also your referral link, email preferences and registered SSH keys), `update_account` (display name), `activity` (what your API keys did), `billing_history` (credit, host earnings and payouts, a workspace's daily charges and shared-serving earnings) |
+| Account and billing | `account` (also your referral link, email preferences and registered SSH keys), `update_account` (display name), `activity` (what your API keys did), `billing_history` (credit, host earnings and payouts, a workspace's daily charges and shared-serving earnings), `spending_limits` (the monthly spending limit and this month's spend, for the account or one workspace), `set_spending_limit` (set, change or remove it) |
 | Workspaces | `workspaces` (also members and pending invitations), `create_workspace`, `update_workspace`, `delete_workspace`, `remove_member` (a member or an invitation); `host_messages`, `send_host_message` and `mark_host_messages_read` with `workspace` talk to the hosts of its machines |
 | GPUs, CPUs and templates | `gpus` (also works without a key; `rental_type="task"` for tasks), `cpus`, `templates`, `save_template`, `delete_template`, `model_sets` |
 | Pods | `pods`, `estimate_pod`, `create_pod`, `update_pod`, `start_pod`, `stop_pod`, `restart_pod`, `delete_pod`, `pod_history`, `add_pod_asset`, `remove_pod_asset`, `run_command`, `command_status`, `ssh_access`, `logs`, `transactions`, `watched_folders`, `set_watched_folders` |
@@ -191,6 +191,7 @@ common ones:
 | `unknown_workspace` | The workspace ID or name doesn't match one of yours. The agent can list them with `workspaces`. |
 | `workspace_not_empty` | A key can only delete an empty workspace. The agent tells you what is left. Clear it, or delete the workspace yourself in the console, which removes what's in it for good. |
 | `insufficient_credit` | Top up credit in the [console](https://console.meshive.ai). |
+| `spending_limit_reached` | A monthly spending limit refused a new pod, task or serving (the account's, or the workspace's). Adding credit doesn't help: the agent can show the limit with `spending_limits` and, after you agree, raise or remove it with `set_spending_limit`; otherwise it resets on the first day of the next month (UTC). |
 | A pod's URL answers 401, or sends your browser to the console | The port is locked, which is the default for new pods. Sign in to the console as a workspace member, or have your program send one of the port's access keys as `Authorization: Bearer <key>`. Ask the agent for a key, or to unlock the port. |
 | `endpoint_lock_unavailable` | Ports can't be locked right now, so nothing was created or changed. Try again later, or tell the agent that you want the port open to anyone who knows its URL. |
 | `rate_limited` | Too many calls in a short time. The agent waits the number of seconds it was told, then tries again. |

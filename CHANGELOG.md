@@ -9,6 +9,17 @@ Needs `meshive` 1.15 or later.
 
 ### Added
 
+- **Monthly spending limit.** `spending_limits` shows a limit and what has been charged this month (a UTC calendar
+  month), and `set_spending_limit` sets, changes or removes it, with `confirm` like other writes (the preview says when
+  the new limit is already reached, which would stop running work at once). Without `workspace` both work on the user's
+  **account** limit (what everything they pay for adds up to), not their Personal space; with it, on one space's limit,
+  which only its billing user can change. At 100% with `stop_at_limit` on (the default), running pods stop (files kept),
+  servings pause and running tasks stop, and new pods, tasks and servings are refused until the month resets or the limit
+  is raised; storage keeps billing and nothing is deleted. With `stop_at_limit` off it only emails, at 50%, 80% and 100%.
+- **The error `spending_limit_reached`** (a new pod, task or serving refused by a limit), with `scope` (`workspace` or
+  `account`) and a `next_step`: raise or remove the limit with the user's consent, or wait for the reset. It is not
+  `insufficient_credit`, since adding credit doesn't help. Needs a Meshive API server that has spending limits; an older
+  one answers these tools as unsupported.
 - **Every tool takes a name or an id.** Servings, tasks, assets, machines, models, templates, webhooks, inference and
   access keys, saved tokens, buckets, registry logins, secrets and invites (by email) can be given by the name the
   console shows, as workspaces, pods and storage already could. A name that matches nothing or more than one thing is

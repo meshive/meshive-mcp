@@ -103,6 +103,9 @@ _OWN_RETRY_ADVICE_CODES |= {"invalid_fan_curve", "not_gpu_machine"}
 # A webhook URL that is only the masked form of the stored one, and an API server without fan curve routes, each say
 # what to do instead of calling again.
 _OWN_RETRY_ADVICE_CODES |= {"masked_url_given", "fan_curve_not_supported"}
+# A monthly spending limit: a pod, task or serving it refuses isn't retried (the limit is raised or the month resets
+# first), and a space limit set by someone who isn't its billing user, or while limits are off, isn't sent again.
+_OWN_RETRY_ADVICE_CODES |= {"spending_limit_reached", "spending_limit_disabled", "not_billing_user"}
 _operation: ContextVar[dict | None] = ContextVar("mcp_operation", default=None)
 # SDK methods that take an Idempotency-Key: the server keeps an operation record for them, so a retry with the same
 # operation_id gets the first answer back and operation_status can look the operation up.
@@ -135,6 +138,8 @@ _WRITES |= {"register_bucket_objects", "register_bucket_prefix", "fetch_referenc
 _WRITES |= {"remove_member", "cancel_invite", "update_profile"}
 # Setting a hosted GPU machine's fan curve.
 _WRITES |= {"set_fan_curve"}
+# Setting or removing a monthly spending limit.
+_WRITES |= {"set_spending_limit", "remove_spending_limit"}
 # SDK methods that change something but are sent without an operation_id, so the server keeps no operation record and
 # a repeated call runs again. connect_storage, ssh_access, reveal_machine_credentials and issue_install_command are
 # left out of _WRITES on purpose: their responses carry a password or an install command, which the server must not
