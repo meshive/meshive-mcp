@@ -134,9 +134,10 @@ def _by_label(workspaces: list[Workspace], label: str) -> str:
                and wanted in map(name_key, (getattr(w, "raw", None) or {}).get("retiredNames") or [])]
     former = former + retired
     if hits and former:
-        raise tool_error("workspace_renamed", f"The user's workspace '{label}' was renamed to "
-                         f"'{former[0].workspace_name}', and another of their workspaces is named '{label}' now.",
-                         "Nothing was done. Tell the user, ask which of the two they mean, and call again with its "
+        names = " or ".join(f"'{w.workspace_name}'" for w in former)      # several: the user has to say which
+        raise tool_error("workspace_renamed", f"The user's workspace '{label}' was renamed to {names}, and another of "
+                         f"their workspaces is named '{label}' now.",
+                         "Nothing was done. Tell the user, ask which of these they mean, and call again with its "
                          "`workspace` id.", workspaces=_summary(former + hits))
     if len(former) == 1 and retired:
         raise tool_error("workspace_renamed", f"The workspace '{label}' was renamed to '{retired[0].workspace_name}'.",

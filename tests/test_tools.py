@@ -305,6 +305,17 @@ async def test_a_renamed_workspace_answers_to_its_old_name_unless_another_took_i
     assert not [c for c in fake["last"].calls if c[0] == "list_pods"]
 
 
+async def test_the_error_names_every_workspace_that_had_the_name(mcp_client, fake, with_key):
+    from meshive.models import Workspace
+    fake["setup"] = lambda inst: setattr(inst, "workspaces", [
+        Workspace.from_dict({"namespaceName": "a" * 16, "workspaceName": "lab-old", "retiredNames": ["lab"]}),
+        Workspace.from_dict({"namespaceName": "b" * 16, "workspaceName": "lab-2", "formerNames": ["lab"]}),
+        Workspace.from_dict({"namespaceName": "c" * 16, "workspaceName": "lab"})])
+    body = _payload(await mcp_client.call_tool("pods", {"workspace": "lab"}))
+    assert body["code"] == "workspace_renamed" and "renamed to 'lab-2' or 'lab-old'," in body["message"]
+    assert [w["label"] for w in body["workspaces"]] == ["lab-2", "lab-old", "lab"]
+
+
 async def test_a_former_name_of_two_workspaces_is_not_guessed(mcp_client, fake, with_key):
     from meshive.models import Workspace
     fake["setup"] = lambda inst: setattr(inst, "workspaces", [
