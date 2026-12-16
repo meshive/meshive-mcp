@@ -848,6 +848,27 @@ def _server_code(exc: MeshiveAPIError) -> str | None:
     return detail.get("code") if isinstance(detail, dict) else None
 
 
+_SPENDING_LIMIT_REACHED = "spending_limit_reached"
+_SPENDING_LIMIT_DISABLED = "spending_limit_disabled"
+
+
+def _spending_limit_refusal(exc: MeshiveAPIError) -> ToolError | None:
+    """The 402 of a pod, task or serving refused because a monthly spending limit was reached (found by the server's
+    code, so it works with any SDK release). Not a credit problem: adding credit doesn't help."""
+    if exc.status_code != 402 or _server_code(exc) != _SPENDING_LIMIT_REACHED:
+        return None
+    detail = exc.raw.get("detail") if isinstance(exc.raw, dict) else None
+    scope = detail.get("scope") if isinstance(detail, dict) else None
+    whose = {"workspace": "this workspace's", "account": "the billing user's account"}.get(scope, "a")
+    return tool_error("spending_limit_reached", exc.message or "A monthly spending limit was reached.",
+                      f"Nothing was created or started. {whose.capitalize()} monthly spending limit is reached, so new pods, "
+                      "tasks and servings are refused; adding credit does not help. Tell the user, and offer to raise "
+                      "or remove the limit with set_spending_limit (a space's limit only by its billing user; "
+                      "spending_limits shows the limit, the spend and when the month resets), or to wait until it "
+                      "resets (the first day of the next month, UTC). Do not retry on your own.",
+                      **({"scope": scope} if isinstance(scope, str) else {}))
+
+
 def _lock_route_refusal(exc: NotFoundError) -> ToolError | None:
     """404s of the port lock and access key calls that aren't a wrong pod or port."""
     message = exc.message or ""
@@ -941,6 +962,10 @@ def translate(exc: BaseException) -> ToolError:
             return tool_error("pod_creation_failed", exc.message or "Pod creation failed.",
                               "Tell the user the reason. Don't retry this pod; fix the cause (template, command, "
                               "inputs) and create a new pod.")
+        if _server_code(exc) == _SPENDING_LIMIT_DISABLED:
+            return tool_error("spending_limit_disabled", exc.message or "Spending limits aren't available yet.",
+                              "Nothing was changed. Spending limits aren't turned on for this platform yet: tell the "
+                              "user, and don't retry.")
         refusal = _lock_route_refusal(exc)
         if refusal is not None:
             return refusal
@@ -956,6 +981,8 @@ def translate(exc: BaseException) -> ToolError:
         return tool_error("rate_limited", exc.message or "Rate limit exceeded.",
                           f"Do not retry immediately. Wait at least {wait}s before calling any Meshive tool again.",
                           retry_after=wait)
+    if isinstance(exc, MeshiveAPIError) and (limit := _spending_limit_refusal(exc)) is not None:
+        return limit
     if isinstance(exc, InsufficientCreditError):
         return tool_error("insufficient_credit", exc.message or "Insufficient credit.",
                           f"Ask the user to top up credit at {CONSOLE_URL} before retrying. Do not retry on your own.")

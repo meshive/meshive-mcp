@@ -46,7 +46,7 @@ async def test_discovery_and_tool_schemes(private, http):
         metadata = (await http.get(path)).json()
         assert metadata["resource"] == RESOURCE and metadata["authorization_servers"] == [ISSUER]
     tools = (await http.post("/mcp", headers=HEADERS, json=_rpc("tools/list"))).json()["result"]["tools"]
-    assert len(tools) == 99
+    assert len(tools) == 101
     by_name = {t["name"]: t for t in tools}
     for case in CASES:
         t = by_name[case.tool]

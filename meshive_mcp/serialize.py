@@ -112,6 +112,13 @@ _USD_FIELDS: dict[str, set[str]] = {
     "SharedAccrual": {"gross", "amount"},
     "SharedEarningModel": {"gross"},
     "Referral": {"total_earned", "reward_cap"},
+    # Monthly spending limits: amounts are strings with 2 decimals, in USD.
+    "SpendingLimitSetting": {"monthly_limit"},
+    "SpendingLimitWorkspaceSpend": {"spent"},
+    "AccountSpendingLimit": {"spent_this_month"},
+    "WorkspaceSpendingLimit": {"spent_this_month"},
+    "SpendingLimitAccountSummary": {"monthly_limit", "spent_this_month"},
+    "SpendingLimitBlock": {"monthly_limit", "spent"},
 }
 # A pod estimate breakdown is a set of hourly amounts like {"gpu": "0.068", ...} — the console's Receipt shows 3 decimals per line too.
 _HOURLY_DICT_FIELDS = {("PodEstimate", "breakdown"), ("PodUpdateEstimate", "breakdown")}

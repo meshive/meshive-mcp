@@ -165,6 +165,8 @@ CASES = (
           workspace=WS, user="bob@example.com", **YES),
     write("update_account", "update_profile", ACCOUNT, "change the account display name", username="Ada", **OP),
     write("set_fan_curve", "set_fan_curve", HOST, "change GPU fan control", machine=MACHINE_ID, mode="driver", **YES),
+    read("spending_limits", "get_spending_limit", ACCOUNT),
+    write("set_spending_limit", "set_spending_limit", ACCOUNT, "change a monthly spending limit", monthly_limit=300, **YES),
 )
 
 VARIANTS = (

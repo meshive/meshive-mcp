@@ -21,7 +21,7 @@ from .settings import settings
 READ = frozenset("""gpus cpus account activity workspaces billing_history pods storages estimate_pod transactions
 watched_folders templates model_sets models servings detect_model source_credentials tasks estimate_task
 operation_status assets asset_files buckets download_links access_keys machines machine_history host_messages logs
-pod_history inference_requests inference_keys webhooks guides""".split())
+pod_history inference_requests inference_keys webhooks guides spending_limits""".split())
 PUBLIC = frozenset({"gpus", "guides"})  # Tools that also answer without credentials.
 current_tool: ContextVar[str] = ContextVar("meshive_oauth_tool")
 action_inputs: ContextVar[tuple[bool, str | None]] = ContextVar("meshive_action_inputs", default=(False, None))

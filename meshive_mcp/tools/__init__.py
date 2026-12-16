@@ -19,6 +19,7 @@ from . import write_templates
 from . import inference, webhooks
 from . import credentials
 from . import pod_history
+from . import spending_limits
 
 _MODULES = (guides, account, workspaces, pods, storages, gpus, cpus, templates, servings, tasks, assets, buckets, machines,
             hosting, billing, logs, transactions, write_pods, write_endpoints, commands, write_storages,
@@ -33,6 +34,8 @@ _MODULES += (inference, webhooks)
 _MODULES += (credentials,)
 # A pod's state history, timeline and the recent alerts across pods (pod_history).
 _MODULES += (pod_history,)
+# The monthly spending limit (spending_limits, set_spending_limit).
+_MODULES += (spending_limits,)
 
 
 def register_all(server: MCPServer) -> None:
