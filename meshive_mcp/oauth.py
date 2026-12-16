@@ -36,6 +36,9 @@ ACTION_PATHS = {
     "create_inference_key": ("POST", r"/inference-keys"),
     "roll_inference_key": ("POST", r"/inference-keys/[1-9][0-9]*/roll"),
 }
+# Output of a pod, task or serving: with OAuth the server replaces the values of its secret variables with ***
+# (hidden_secrets).
+HIDES_SECRET_VALUES = frozenset({"run_command", "command_status", "logs"})
 CONSOLE = frozenset(ACTION_PATHS) - {"pods"}  # Pod details require the console only with show_secrets.
 
 
@@ -218,6 +221,11 @@ def tool_list_sender(send):
                 if tool["name"] in ACTION_PATHS:
                     tool["description"] += (" With OAuth, credential values are revealed only in the signed-in Meshive "
                                             "console. Give the user the returned console_url to complete the operation.")
+                if tool["name"] in HIDES_SECRET_VALUES:
+                    tool["description"] += (" With OAuth, the values of the pod's or task's secret variables are "
+                                            "replaced with *** in the output, and hidden_secrets names those variables; "
+                                            "the user can see the values in the signed-in Meshive console. Don't print "
+                                            "them in another form to get around this.")
         except (ValueError, KeyError, TypeError):
             await send({**message, "body": bytes(chunks)})
             return

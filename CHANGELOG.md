@@ -18,6 +18,13 @@ latest release; self-hosted images are published to Docker Hub as `meshive/meshi
 
 ### Changed
 
+- **With OAuth, a pod's or task's secret values are hidden in what it printed.** In `run_command`, `command_status` and
+  `logs` (pods, tasks and servings) the server replaces each value of the workload's secret variables with `***`, and
+  `hidden_secrets` names the variables; a pod's exit messages in `pods` and a failure's output in `transactions` are
+  hidden the same way. The user sees the values in the signed-in console. A connection made with an API key gets the
+  output unchanged. Only a value printed as it is gets replaced: one printed in another form (encoded or split) is not
+  recognized, values shorter than 6 characters are left as they are, and a pod that has not restarted since a saved
+  secret was changed still holds the old value, which is not hidden.
 - **An omitted `workspace` is the Personal space.** With several workspaces these tools used to ask, and with a Personal
   space not used yet they went to the other workspace. Create previews keep naming the workspace and who is billed, and
   list tools keep listing every workspace.
