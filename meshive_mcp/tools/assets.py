@@ -407,7 +407,7 @@ def register(server: MCPServer) -> None:
                                "to 500), or globs, when an entry has * or ? (* also crosses folders; brackets are "
                                "literal; a glob can't hold spaces or other characters outside letters, digits and "
                                ". _ - / !; up to 32)."))] = None,
-                           hf_token_id: int | None = None, civitai_key_id: int | None = None,
+                           hf_token_id: int | str | None = None, civitai_key_id: int | str | None = None,
                            confirm: Annotated[bool, Field(description=(
                                'Only for an "asset_..." source: true copies after the user agreed to the preview.'))]
                            = False,
@@ -779,12 +779,12 @@ def register(server: MCPServer) -> None:
     async def export_asset(
             ctx: Context[Any, Any],
             asset: Annotated[str, Field(description='The "asset_..." id from the assets tool.')],
-            bucket: Annotated[int | None, Field(description="A `bucket_id` from the buckets tool.")] = None,
+            bucket: Annotated[int | str | None, Field(description="A `bucket_id` from the buckets tool.")] = None,
             prefix: Annotated[str | None, Field(description=(
                 "With `bucket`: the folder in the bucket; default <the bucket's default_prefix>/exports/<asset_id>."
             ))] = None,
             hf_repo: Annotated[str | None, Field(description='Or a Hugging Face repo, "owner/name".')] = None,
-            hf_token_id: Annotated[int | None, Field(description=(
+            hf_token_id: Annotated[int | str | None, Field(description=(
                 "With `hf_repo`: a saved Hugging Face token with write access (source_credentials)."))] = None,
             private: Annotated[bool, Field(description=(
                 "With `hf_repo`: if the repo doesn't exist yet, create it private (false = public)."))] = True,

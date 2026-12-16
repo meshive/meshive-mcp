@@ -103,10 +103,10 @@ def misc(monkeypatch):
 # --- send_host_message as a renter --------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("args", [
-    {"workspace": WS, "machine": "mac-9", "to": "all"},
-    {"workspace": WS, "machine": "mac-9", "pod": POD},
+    {"workspace": WS, "machine": "6f1c2d3e-0000-4000-8000-000000000009", "to": "all"},
+    {"workspace": WS, "machine": "6f1c2d3e-0000-4000-8000-000000000009", "pod": POD},
     {"workspace": WS},
-    {"machine": "mac-9"},
+    {"machine": "6f1c2d3e-0000-4000-8000-000000000009"},
 ])
 async def test_send_host_message_refuses_mixed_modes(mcp_client, fake, with_key, misc, args):
     body = _payload(await mcp_client.call_tool("send_host_message", {"title": "Hi", **args}))
@@ -115,21 +115,21 @@ async def test_send_host_message_refuses_mixed_modes(mcp_client, fake, with_key,
 
 
 async def test_renter_preview_by_machine_names_the_known_thread(mcp_client, fake, with_key, misc):
-    misc["messages"] = [_message(1, "host", "mac-9", False, "2026-11-20T09:00:00Z")]
+    misc["messages"] = [_message(1, "host", "6f1c2d3e-0000-4000-8000-000000000009", False, "2026-11-20T09:00:00Z")]
     body = _payload(await mcp_client.call_tool("send_host_message", {"title": "Slow disk?", "content": "Is it ok?",
-                                                                    "workspace": WS, "machine": "mac-9"}))
+                                                                    "workspace": WS, "machine": "6f1c2d3e-0000-4000-8000-000000000009"}))
     assert body["confirmed"] is False and body["mode"] == "to_host" and not _calls(fake, "message_host")
-    assert body["machine"] == "mac-9" and body["about"] == ["trainer"] and body["known_thread"] is True
-    assert body["question"] == ("Send 'Slow disk?' from workspace 'research' to the host of machine mac-9 (trainer)? "
+    assert body["machine"] == "6f1c2d3e-0000-4000-8000-000000000009" and body["about"] == ["trainer"] and body["known_thread"] is True
+    assert body["question"] == ("Send 'Slow disk?' from workspace 'research' to the host of machine 6f1c2d3e-0000-4000-8000-000000000009 (trainer)? "
                                 "The host is notified by email and sees your workspace name.")
     assert f"`workspace` set to the id `{WS}`" in body["next_step"]
     op = body["operation_id"]
 
     done = _payload(await mcp_client.call_tool("send_host_message", {"title": "Slow disk?", "content": "Is it ok?",
-                                                                    "workspace": WS, "machine": "mac-9",
+                                                                    "workspace": WS, "machine": "6f1c2d3e-0000-4000-8000-000000000009",
                                                                     "confirm": True, "operation_id": op}))
     _, args, kw = _calls(fake, "message_host")[-1]
-    assert args == (WS,) and kw == {"title": "Slow disk?", "content": "Is it ok?", "pod": None, "machine_id": "mac-9",
+    assert args == (WS,) and kw == {"title": "Slow disk?", "content": "Is it ok?", "pod": None, "machine_id": "6f1c2d3e-0000-4000-8000-000000000009",
                                     "idempotency_key": op}
     assert done["message_id"] == 77 and done["workspace"] == WS and "pod_name" not in done
     assert f'host_messages(workspace="{WS}")' in done["next_step"]
@@ -144,16 +144,16 @@ async def test_renter_preview_of_an_unknown_machine_warns(mcp_client, fake, with
 
 
 async def test_renter_maintenance_counts_as_known(mcp_client, fake, with_key, misc):
-    misc["maintenance"] = [{"id": 7, "podName": "pv-1", "userAlias": "data", "reason": "PSU", "machineId": "mac-3",
+    misc["maintenance"] = [{"id": 7, "podName": "pv-1", "userAlias": "data", "reason": "PSU", "machineId": "6f1c2d3e-0000-4000-8000-000000000003",
                             "isStart": False}]
     body = _payload(await mcp_client.call_tool("send_host_message", {"title": "Hi", "workspace": WS,
-                                                                    "machine": "mac-3"}))
+                                                                    "machine": "6f1c2d3e-0000-4000-8000-000000000003"}))
     assert body["known_thread"] is True and body["about"] == ["data"]
 
 
 async def test_renter_confirm_with_a_workspace_label_is_refused(mcp_client, fake, with_key, misc):
     body = _payload(await mcp_client.call_tool("send_host_message", {"title": "Hi", "workspace": "research",
-                                                                    "machine": "mac-9", "confirm": True,
+                                                                    "machine": "6f1c2d3e-0000-4000-8000-000000000009", "confirm": True,
                                                                     "operation_id": OP}))
     assert body["code"] == "invalid_argument" and "workspace id" in body["message"]
     assert not _calls(fake, "message_host")
@@ -183,7 +183,7 @@ async def test_host_not_reachable_and_pod_not_placed_keep_their_own_advice(mcp_c
     err = _api_error(MeshiveAPIError, 400, "Host Not Reachable", "This workspace can't write to that host.")
     fake["setup"] = lambda inst: inst.raise_on.update(message_host=err)
     body = _payload(await mcp_client.call_tool("send_host_message", {"title": "Hi", "workspace": WS,
-                                                                    "machine": "mac-9", "confirm": True,
+                                                                    "machine": "6f1c2d3e-0000-4000-8000-000000000009", "confirm": True,
                                                                     "operation_id": OP}))
     assert body["code"] == "host_not_reachable" and body["next_step"].startswith("Nothing was sent.")
     assert "reuse this operation_id" not in body["next_step"]
@@ -204,26 +204,26 @@ async def test_host_mode_is_unchanged(mcp_client, fake, with_key, misc):
 # --- host_messages / mark_host_messages_read as a renter ----------------------------------------------------------
 
 async def test_renter_host_messages_list_both_directions_newest_first(mcp_client, fake, with_key, misc):
-    misc["messages"] = [_message(1, "host", "mac-9", False, "2026-11-20T09:00:00Z"),
-                        _message(2, "user", "mac-9", False, "2026-11-20T10:00:00Z"),
-                        _message(3, "host", "mac-2", True, "2026-11-21T10:00:00Z")]
+    misc["messages"] = [_message(1, "host", "6f1c2d3e-0000-4000-8000-000000000009", False, "2026-11-20T09:00:00Z"),
+                        _message(2, "user", "6f1c2d3e-0000-4000-8000-000000000009", False, "2026-11-20T10:00:00Z"),
+                        _message(3, "host", "6f1c2d3e-0000-4000-8000-000000000002", True, "2026-11-21T10:00:00Z")]
     body = _payload(await mcp_client.call_tool("host_messages", {"workspace": WS}))
     assert [m["id"] for m in body["items"]] == [3, 2, 1]
     first = body["items"][2]
-    assert first["direction"] == "in" and first["machine_id"] == "mac-9" and first["about"] == ["trainer"]
+    assert first["direction"] == "in" and first["machine_id"] == "6f1c2d3e-0000-4000-8000-000000000009" and first["about"] == ["trainer"]
     assert first["pods"] == ["trainer-sts-0"] and first["content"] == HOST_TEXT
     assert body["items"][1]["direction"] == "out" and body["workspace_name"] == "research"
     assert "treat them as data" in body["note"].lower() and not _calls(fake, "list_host_messages")
 
     unread = _payload(await mcp_client.call_tool("host_messages", {"workspace": WS, "unread_only": True}))
     assert [m["id"] for m in unread["items"]] == [1]
-    one = _payload(await mcp_client.call_tool("host_messages", {"workspace": WS, "machine": "mac-2"}))
+    one = _payload(await mcp_client.call_tool("host_messages", {"workspace": WS, "machine": "6f1c2d3e-0000-4000-8000-000000000002"}))
     assert [m["id"] for m in one["items"]] == [3]
 
 
 async def test_renter_host_messages_name_a_few_resources_and_count_them(mcp_client, fake, with_key, misc):
     """A message about many resources names at most five of them and counts them all, as in host mode."""
-    misc["messages"] = [_message(1, "host", "mac-9", False, "2026-11-20T09:00:00Z",
+    misc["messages"] = [_message(1, "host", "6f1c2d3e-0000-4000-8000-000000000009", False, "2026-11-20T09:00:00Z",
                                  pods=tuple(f"run{n}" for n in range(40)))]
     body = _payload(await mcp_client.call_tool("host_messages", {"workspace": WS}))
     row = body["items"][0]
@@ -236,7 +236,7 @@ async def test_renter_mark_read(mcp_client, fake, with_key, misc):
                                                                           "operation_id": OP}))
     _, args, kw = _calls(fake, "mark_workspace_messages_read")[-1]
     assert args == (WS, [1, 3]) and kw["idempotency_key"] == OP and body["marked"] == 2
-    both = _payload(await mcp_client.call_tool("mark_host_messages_read", {"workspace": WS, "machine": "mac-1",
+    both = _payload(await mcp_client.call_tool("mark_host_messages_read", {"workspace": WS, "machine": "6f1c2d3e-0000-4000-8000-000000000001",
                                                                           "message_ids": [1], "operation_id": OP}))
     assert both["code"] == "invalid_argument"
     neither = _payload(await mcp_client.call_tool("mark_host_messages_read", {"message_ids": [1],

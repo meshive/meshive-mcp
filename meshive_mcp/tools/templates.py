@@ -88,13 +88,13 @@ def register(server: MCPServer) -> None:
         "app_type": "Filter by app type, such as ide, framework or custom.",
         "hardware_type": "Filter: gpu, cpu or any.",
     })
-    async def templates(ctx: Context[Any, Any], workspace: str | None = None, template: int | None = None,
+    async def templates(ctx: Context[Any, Any], workspace: str | None = None, template: int | str | None = None,
                         app_type: str | None = None, hardware_type: str | None = None,
                         limit: int | None = None, cursor: str | None = None,
                         image: Annotated[str | None, Field(description=(
                             'A container image reference ("org/name:tag", "ghcr.io/org/name:tag") to read instead of '
                             "listing templates."))] = None,
-                        registry_login_id: Annotated[int | None, Field(description=(
+                        registry_login_id: Annotated[int | str | None, Field(description=(
                             "With `image`: a `registry_login_id` from source_credentials, for a private image."))] = None,
                         platform: Annotated[str, Field(description=(
                             'With `image`: the platform to read, "os/arch".'))] = "linux/amd64") -> dict[str, Any]:
@@ -151,7 +151,7 @@ def register(server: MCPServer) -> None:
 
     @meshive_tool(server, "model_sets", title="List Model Sets", annotations=READ_ONLY)
     async def model_sets(ctx: Context[Any, Any],
-                         template_id: Annotated[int | None, Field(description=(
+                         template_id: Annotated[int | str | None, Field(description=(
                              "A pod template: list the sets it takes. Omit it for the whole catalog."))] = None,
                          workspace: str | None = None,
                          entries: Annotated[bool, Field(description=(

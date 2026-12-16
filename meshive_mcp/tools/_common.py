@@ -15,7 +15,9 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 
 from .. import money, oauth, oauth_confirm
 from ..auth import api_key
+from ..client import meshive_client
 from ..errors import UNAVAILABLE_WRITE_STEP, translate, tool_error
+from ..names import resolve_arguments
 
 T = TypeVar("T")
 MAX_RESPONSE_BYTES = 1024 * 1024
@@ -234,7 +236,7 @@ def price_change(est: Any) -> str:
 # argument's format is in the input schema, where clients look for it. The operation_id text replaces a paragraph that
 # every write tool's description used to repeat; the server instructions hold the full rule.
 SHARED_ARG_DOC = {
-    "workspace": "Workspace id from the workspaces tool (a label also works).",
+    "workspace": "Workspace name or id. Omitted: the user's Personal space.",
     "operation_id": ("Required for a write: the preview's operation_id, or a UUID made before the first call. Reuse it "
                      "for the confirmation and every retry; a new ID is a new operation. After a timeout, check "
                      "operation_status before retrying."),
@@ -249,9 +251,9 @@ POD_ARG_CONFIRM = ("pod_name from the pods tool. A display name works on the pre
                    "`pod_name`.")
 STORAGE_ARG_CONFIRM = ("pv_name from the storages tool. A display name works on the preview; confirm=true needs the "
                        "returned pv_name.")
-SERVING_ARG = "Serving id from the servings tool."
-TASK_ARG = "task_id (task_...) from the tasks tool."
-MACHINE_ARG = "machine_id from the machines tool."
+SERVING_ARG = "Serving name or id, from the servings tool (the id with confirm=true)."
+TASK_ARG = "Task name or task_id (task_...), from the tasks tool."
+MACHINE_ARG = "Machine name or machine_id, from the machines tool (the id with confirm=true)."
 # The operation_id of a write the server keeps no record of: it only ties the confirmation to its preview.
 _UNRECORDED_OPERATION_ID = ("The preview's operation_id, or a UUID made before the first call. Reuse it for the "
                             "confirmation.")
@@ -362,11 +364,13 @@ def meshive_tool(server: MCPServer, name: str, *, title: str, annotations: ToolA
                                          "Use the operation_id returned by the preview, or generate a UUID before the first call.")
                     operation = {"id": op, "supplied": bool(supplied)}
                     token = _operation.set(operation)
+                if "ctx" in bound.arguments:
+                    await resolve_arguments(name, bound.arguments, lambda: meshive_client(bound.arguments["ctx"]))
                 if (op and "confirm" in signature.parameters and name not in oauth.CONSOLE
                         and oauth_call):
                     result = await oauth_confirm.run(fn, name, bound, op)
                 else:
-                    result = await fn(*args, **kwargs)
+                    result = await fn(*bound.args, **bound.kwargs)
             except oauth.ConsoleConfirmation as pending:
                 return _bounded_result({**pending.result,
                     "next_step": "Open the Meshive console link to review the target and receive the result privately. "

@@ -228,8 +228,8 @@ async def test_workspace_needs_input(mcp_client, fake, with_key):
     assert body["workspaces"][1]["label"] == "prod"
 
 
-async def test_omitted_workspace_with_personal_and_shared_asks(mcp_client, fake, with_key):
-    """An account with a Personal space and a shared workspace is asked, Personal first; list tools list both."""
+async def test_omitted_workspace_is_personal_and_lists_cover_every_workspace(mcp_client, fake, with_key):
+    """With a Personal space and a shared workspace, an omitted workspace is the Personal space; list tools list both."""
     from meshive.models import Workspace
     personal = Workspace.from_dict({"namespaceName": "aaaaaaaaaaaaaaaa", "workspaceName": "Personal", "isPersonal": True})
     from conftest import _ws
@@ -239,15 +239,9 @@ async def test_omitted_workspace_with_personal_and_shared_asks(mcp_client, fake,
     assert "needs_input" not in body
     calls = fake["last"].calls
     assert ("list_pods", ("aaaaaaaaaaaaaaaa",), {}) in calls and ("list_pods", ("0123456789abcdef",), {}) in calls
-    # single-workspace tools ask instead of picking Personal, with Personal listed first
     from meshive_mcp.workspace import resolve, resolve_many
-    asked = await resolve(fake["last"], None)
-    assert asked["needs_input"] == "workspace"
-    assert [(w["workspace"], w["personal"]) for w in asked["workspaces"]] == [
-        ("aaaaaaaaaaaaaaaa", True), ("0123456789abcdef", False)]
-    asked_many = await resolve_many(fake["last"], None, allow_all=False)
-    assert asked_many["needs_input"] == "workspace"
-    assert asked_many["workspaces"][0]["personal"] is True
+    assert await resolve(fake["last"], None) == "aaaaaaaaaaaaaaaa"
+    assert list(await resolve_many(fake["last"], None, allow_all=False)) == ["aaaaaaaaaaaaaaaa"]
 
 
 async def test_omitted_workspace_only_personal_uses_it(mcp_client, fake, with_key):
@@ -268,17 +262,29 @@ def _personal_ws(previous=None):
                                 "previousName": previous, "ownerEmails": ["ana@example.com"]})
 
 
-async def test_personal_left_out_of_the_list_keeps_the_old_default(mcp_client, fake, with_key):
-    """A Personal space added next to a workspace the user already used and never used itself is not in the default
-    list: an omitted workspace still goes to the old one, without asking."""
-    def setup(inst):
-        inst.hidden_workspaces = [_personal_ws()]
-    fake["setup"] = setup
-    body = _payload(await mcp_client.call_tool("pods", {}))
-    assert "needs_input" not in body
-    assert ("list_pods", ("0123456789abcdef",), {}) in fake["last"].calls
+async def test_personal_left_out_of_the_list_is_still_the_default(mcp_client, fake, with_key):
+    """A Personal space added next to a workspace the user already used, and empty so far, is not in the default list.
+    It is what an omitted workspace means all the same, so a new resource lands there and the question says so."""
     from meshive_mcp.workspace import resolve
-    assert await resolve(fake["last"], None) == "0123456789abcdef"
+
+    fake["setup"] = lambda inst: setattr(inst, "hidden_workspaces", [_personal_ws()])
+    await mcp_client.call_tool("pods", {})
+    assert await resolve(fake["last"], None) == "aaaaaaaaaaaaaaaa"
+
+
+async def test_a_renamed_workspace_answers_to_its_old_name_unless_another_took_it(mcp_client, fake, with_key):
+    from meshive.models import Workspace
+    mine = Workspace.from_dict({"namespaceName": "bbbbbbbbbbbbbbbb", "workspaceName": "research-2",
+                                "formerNames": ["research", "lab"]})
+    joined = Workspace.from_dict({"namespaceName": "cccccccccccccccc", "workspaceName": "Research"})
+    fake["setup"] = lambda inst: setattr(inst, "workspaces", [mine, joined])
+    await mcp_client.call_tool("pods", {"workspace": "Lab"})
+    assert ("list_pods", ("bbbbbbbbbbbbbbbb",), {}) in fake["last"].calls
+    refused = await mcp_client.call_tool("pods", {"workspace": "research"})
+    body = _payload(refused)
+    assert refused.is_error and body["code"] == "workspace_renamed" and "'research-2'" in body["message"]
+    assert [w["workspace"] for w in body["workspaces"]] == ["bbbbbbbbbbbbbbbb", "cccccccccccccccc"]
+    assert not [c for c in fake["last"].calls if c[0] == "list_pods"]
 
 
 async def test_label_finds_a_left_out_personal_and_its_previous_name(mcp_client, fake, with_key):

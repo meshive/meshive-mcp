@@ -305,7 +305,7 @@ def register(server: MCPServer) -> None:
                 "Required, never picked for you: the workspace id (a label works on the preview only)."))],
             user: Annotated[str | None, Field(description=(
                 "The member's `email` from the workspaces tool's `members`. Pass this or `invite`."))] = None,
-            invite: Annotated[int | None, Field(description=(
+            invite: Annotated[int | str | None, Field(description=(
                 "An `invite_id` from the workspaces tool's `invites`, to cancel that invitation."))] = None,
             confirm: bool = False, operation_id: str | None = None) -> dict[str, Any]:
         """Remove a member from a workspace (`user` = their email from the workspaces tool), or cancel a pending invitation (`invite` = an invite_id from the workspaces tool's `invites`), only when the user asks. It needs the admin or billing role. You can't remove yourself, the only admin or the billing owner (member_not_removable says which; the fix is in the console).

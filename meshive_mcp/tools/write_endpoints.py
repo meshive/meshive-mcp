@@ -23,6 +23,7 @@ from ..errors import (NEXT_STEP_PORT_NOT_FOUND, NEXT_STEP_PORT_NOT_LOCKED, NEXT_
                       tool_error)
 from ..paging import paginate
 from ..serialize import to_dict
+from ..names import name_key
 from ..workspace import all_workspaces, needs_input, resolve, resolve_pod, resolve_target
 from ._common import (DESTRUCTIVE, DESTRUCTIVE_NON_IDEMPOTENT, MUTATE, READ_ONLY, REVEAL, bind_pod, call,
                       meshive_tool, preview)
@@ -34,7 +35,7 @@ _Pod = Annotated[str, Field(description=(
 _Port = Annotated[int, Field(description=(
     "The port number, from the pod's `endpoints` in the pods tool; it must be exposed over HTTPS (`access` locked or "
     "unlocked)."))]
-_KeyId = Annotated[int, Field(description="The key's `id` from the access_keys tool.")]
+_KeyId = Annotated[int | str, Field(description="The key's name or `id` from the access_keys tool (the id with confirm=true).")]
 _SessionsPod = Annotated[str | None, Field(description=(
     "The pod_name from the pods tool (its display name also works, except with confirm=true: use the `pod_name` the "
     "preview returned). Leave it out only together with all_pods=true."))]
@@ -96,10 +97,14 @@ def _locked(pod: Any, pod_name: str, port: int) -> Any:
     return endpoint
 
 
-async def _key(client: Any, pod: str, ws: str, port: int, key_id: int) -> Any:
+async def _key(client: Any, pod: str, ws: str, port: int, key_id: int | str) -> Any:
     """The key a roll or revoke preview is about, from the port's list."""
     keys = await call(client.list_access_keys, pod, ws, port)
-    key = next((k for k in keys if k.id == key_id), None)
+    named = [k for k in keys if isinstance(key_id, str) and name_key(k.name) == name_key(key_id)]
+    if len(named) > 1:
+        raise tool_error("ambiguous_name", f"Several access keys of port {port} are named '{key_id}'.",
+                         "Ask the user which one they mean and call again with its `id`.", keys=[to_dict(k) for k in named])
+    key = named[0] if named else next((k for k in keys if str(k.id) == str(key_id)), None)
     if key is None:
         raise tool_error("access_key_not_found", f"Port {port} has no access key with id {key_id}.",
                          "Use an `id` from `keys` here (the access_keys tool lists them too). A revoked key "

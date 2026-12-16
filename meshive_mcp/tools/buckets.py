@@ -92,7 +92,7 @@ def _destination(setting: Any) -> dict[str, Any]:
 def register(server: MCPServer) -> None:
     @meshive_tool(server, "buckets", title="List Buckets", annotations=READ_ONLY)
     async def buckets(ctx: Context[Any, Any], workspace: str | None = None,
-                      bucket: Annotated[int | None, Field(description=(
+                      bucket: Annotated[int | str | None, Field(description=(
                           "A `bucket_id` from this tool's list: browse that bucket instead of listing."))] = None,
                       prefix: Annotated[str, Field(description=(
                           'With `bucket`: the folder to list ("datasets/imagenet/"); "" = the bucket root (the '
@@ -143,7 +143,7 @@ def register(server: MCPServer) -> None:
             ctx: Context[Any, Any],
             workspace: Annotated[str, Field(description=(
                 "Required, never picked for you: the workspace id (a label works on the preview only)."))],
-            output_bucket: Annotated[int | Literal["managed"], Field(description=(
+            output_bucket: Annotated[int | str | Literal["managed"], Field(description=(
                 'A verified `bucket_id` from buckets, or "managed" for Meshive storage.'))],
             confirm: bool = False, operation_id: str | None = None) -> dict[str, Any]:
         """Choose where the outputs of a workspace's tasks are saved by default: Meshive storage ("managed", billed per GiB-month) or one of its connected buckets (a verified `bucket_id` from buckets). Tasks that don't pass `output_bucket` use this default. It needs the admin or billing role. Running tasks, console uploads and pod watched folders are not affected.
