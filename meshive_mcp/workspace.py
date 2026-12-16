@@ -137,10 +137,10 @@ def _by_label(workspaces: list[Workspace], label: str) -> str:
         return hits[0].namespace_name
     if not hits:
         raise tool_error("unknown_workspace", f"No workspace with id or label '{label}'.",
-                         "Use one of the `workspace` ids listed here (not the label). "
-                         "If unsure, call the workspaces tool and ask the user.",
+                         "Use one of the workspaces listed here, by name or id. If unsure, ask the user.",
                          workspaces=_summary(workspaces))
-    raise tool_error("ambiguous_workspace", f"Several workspaces are labeled '{label}'.",
+    raise tool_error("ambiguous_workspace", f"'{label}' is a former name of several workspaces." if former else
+                     f"Several workspaces are labeled '{label}'.",
                      "Ask the user which one they mean and call again with its `workspace` id.",
                      workspaces=_summary(hits))
 

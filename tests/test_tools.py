@@ -287,6 +287,15 @@ async def test_a_renamed_workspace_answers_to_its_old_name_unless_another_took_i
     assert not [c for c in fake["last"].calls if c[0] == "list_pods"]
 
 
+async def test_a_former_name_of_two_workspaces_is_not_guessed(mcp_client, fake, with_key):
+    from meshive.models import Workspace
+    fake["setup"] = lambda inst: setattr(inst, "workspaces", [
+        Workspace.from_dict({"namespaceName": c * 16, "workspaceName": f"lab-{c}", "formerNames": ["lab"]}) for c in "bc"])
+    body = _payload(await mcp_client.call_tool("pods", {"workspace": "lab"}))
+    assert body["code"] == "ambiguous_workspace" and body["message"] == "'lab' is a former name of several workspaces."
+    assert [w["label"] for w in body["workspaces"]] == ["lab-b", "lab-c"]
+
+
 async def test_label_finds_a_left_out_personal_and_its_previous_name(mcp_client, fake, with_key):
     """workspace="Personal" reaches a Personal space left out of the default list, and so does the name it had before
     it was renamed. An exact label still wins over a previous name."""
