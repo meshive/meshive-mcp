@@ -159,6 +159,14 @@ async def test_submitted_task_hides_secret_env_too(mcp_client, fake, with_key):
 
 # --- logs ----------------------------------------------------------------------------------------------------------
 
+async def test_logs_name_hidden_secret_values(mcp_client, fake, with_key):
+    fake["setup"] = lambda inst: setattr(inst, "log_fields", {"lines": [{"line": "DB_PASSWORD=***"}], "count": 1,
+                                                                "hiddenSecrets": ["DB_PASSWORD"]})
+    body = _payload(await mcp_client.call_tool("logs", {"workspace": WS, "pod": "pod-1"}))
+    assert body["hidden_secrets"] == ["DB_PASSWORD"] and body["text"] == "DB_PASSWORD=***"
+    assert "untrusted" in body["note"] and "replaced with ***" in body["note"]
+
+
 async def test_task_fetch_and_run_containers(mcp_client, fake, tasks_fake, with_key):
     body = _payload(await mcp_client.call_tool("logs", {"task": "task_1", "container": "fetch"}))
     call, = _calls(fake, "get_pod_logs")

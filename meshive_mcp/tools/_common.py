@@ -185,6 +185,27 @@ CONFIRM_STEP = ("Show this to the user and ask for an explicit go-ahead. Only th
                 "arguments and confirm=true. Never set confirm=true on your own.")
 
 
+HIDDEN_SECRETS_NOTE = ("The values of the secret variables in hidden_secrets were replaced with ***: this connection "
+                       "keeps them out of the conversation. The user can see them in the signed-in Meshive console.")
+
+
+def hidden_secrets(result: Any) -> list[str]:
+    """Names of the pod's or task's secret variables whose values the server replaced with *** in this output.
+    Only OAuth connections get any; with an API key the output is as the container printed it."""
+    names = (getattr(result, "raw", None) or {}).get("hiddenSecrets")
+    if not isinstance(names, list):
+        return []
+    return [name for name in names if isinstance(name, str)][:50]
+
+
+def add_hidden_secrets(out: dict[str, Any], result: Any) -> dict[str, Any]:
+    names = hidden_secrets(result)
+    if names:
+        out["hidden_secrets"] = names
+        out["note"] = (out.get("note") + " " if out.get("note") else "") + HIDDEN_SECRETS_NOTE
+    return out
+
+
 def preview(kind: str, payload: dict[str, Any], question: str) -> dict[str, Any]:
     """confirm=false response: states that nothing was created or deleted and tells the model what to do next."""
     return {"confirmed": False, "action": kind, **payload, "question": question, "next_step": CONFIRM_STEP}
