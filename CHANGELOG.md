@@ -3,9 +3,9 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
-## v1.17.0
+## v1.18.0
 
-Needs `meshive` 1.15 or later.
+Needs `meshive` 1.16 or later.
 
 ### Added
 
@@ -20,14 +20,6 @@ Needs `meshive` 1.15 or later.
   `account`) and a `next_step`: raise or remove the limit with the user's consent, or wait for the reset. It is not
   `insufficient_credit`, since adding credit doesn't help. Needs a Meshive API server that has spending limits; an older
   one answers these tools as unsupported.
-- **Every tool takes a name or an id.** Servings, tasks, assets, machines, models, templates, webhooks, inference and
-  access keys, saved tokens, buckets, registry logins, secrets and invites (by email) can be given by the name the
-  console shows, as workspaces, pods and storage already could. A name that matches nothing or more than one thing is
-  refused with the candidates. With `confirm=true`, the resource a tool changes still has to be given by the id the
-  preview returned, because a name can move to another resource in between.
-- **The old name of a renamed workspace gets an answer.** The call stops with `workspace_renamed` and says the new name.
-  A name that changed by itself (a number added when the user joined a workspace with the same name, or a workspace that
-  became the Personal space) still works, unless another workspace of the user has that name now.
 - **Pod auto-stop.** A pod can stop itself, the way `stop_pod` stops it (pod billing stops, attached storage stays
   and is still billed): a time stop for one run, after some minutes or at a time, and an idle stop kept across runs,
   after some minutes with no GPU, CPU, disk or network use. A 2-minute warning comes first.
@@ -43,6 +35,21 @@ Needs `meshive` 1.15 or later.
     and nothing is created or changed: an agent never goes ahead without auto-stop on its own. Values out of range
     answer `invalid_auto_stop`, a time stop on a stopped pod `auto_stop_pod_stopped`, and a pod that auto-stop is
     stopping right now `auto_stop_firing`.
+
+## v1.17.0
+
+Needs `meshive` 1.15 or later.
+
+### Added
+
+- **Every tool takes a name or an id.** Servings, tasks, assets, machines, models, templates, webhooks, inference and
+  access keys, saved tokens, buckets, registry logins, secrets and invites (by email) can be given by the name the
+  console shows, as workspaces, pods and storage already could. A name that matches nothing or more than one thing is
+  refused with the candidates. With `confirm=true`, the resource a tool changes still has to be given by the id the
+  preview returned, because a name can move to another resource in between.
+- **The old name of a renamed workspace gets an answer.** The call stops with `workspace_renamed` and says the new name.
+  A name that changed by itself (a number added when the user joined a workspace with the same name, or a workspace that
+  became the Personal space) still works, unless another workspace of the user has that name now.
 
 ### Changed
 
