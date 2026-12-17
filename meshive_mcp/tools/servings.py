@@ -74,7 +74,7 @@ def _availability(found: Any) -> dict[str, Any]:
     return out
 
 
-async def _model_detail(client: Any, workspace: str | None, registration_id: int,
+async def _model_detail(client: Any, workspace: str | None, registration_id: int | str,
                         max_context_tokens: int | None) -> dict[str, Any]:
     """One model of the workspace or the official catalog, with its GPU availability in that workspace."""
     targets = await resolve_many(client, workspace, allow_all=False)
@@ -112,7 +112,7 @@ def register(server: MCPServer) -> None:
     @meshive_tool(server, "servings", title="List Servings", annotations=READ_ONLY, arg_docs={
         "serving": "Serving id, to show one serving with its failure details.",
     })
-    async def servings(ctx: Context[Any, Any], workspace: str | None = None, serving: int | None = None,
+    async def servings(ctx: Context[Any, Any], workspace: str | None = None, serving: int | str | None = None,
                        limit: int | None = None, cursor: str | None = None) -> dict[str, Any]:
         """List the serverless model deployments (servings) in a workspace, or show one by `serving`. Only servings you
         created are listed. Each has status, replica counts, the inference `endpoint_url` and `api_model_id`,
@@ -153,7 +153,7 @@ def register(server: MCPServer) -> None:
                      source: Annotated[Literal["workspace", "official", "shared"], Field(description=(
                          '"workspace" (default): the models this workspace registered; "official": Meshive\'s '
                          'official catalog; "shared": the shared catalog, billed per million tokens.'))] = "workspace",
-                     registration_id: int | None = None, max_context_tokens: int | None = None,
+                     registration_id: int | str | None = None, max_context_tokens: int | None = None,
                      limit: int | None = None, cursor: str | None = None) -> dict[str, Any]:
         """List serving models, or show one. By default it lists the models this workspace registered (custom). With
         source="official" it lists Meshive's official model catalog, which any workspace can deploy; those have
@@ -210,7 +210,7 @@ def register(server: MCPServer) -> None:
             ctx: Context[Any, Any], workspace: str | None = None,
             kind: Annotated[Literal["hf_token", "civitai_key", "registry_login", "secret"] | None, Field(description=(
                 "With `credential_id`: show what uses that credential instead of listing."))] = None,
-            credential_id: Annotated[int | None, Field(description=(
+            credential_id: Annotated[int | str | None, Field(description=(
                 "With `kind`: a token, key or secret id, or a `registry_login_id`, from this tool's list."))] = None
             ) -> dict[str, Any]:
         """List the credentials saved in a workspace, by id and label (never the secret itself): workspace secrets (`secrets`, by name) and Hugging Face tokens and CivitAI keys (pass an id as `hf_token_id` or `civitai_key_id` to detect_model, register_model, import_asset or export_asset), visible to workspace admins and billing members, and container registry logins (`registry_login_id` with the registry `server` and `username`) for a private image in submit_task, estimate_task, templates `image` and save_template.
@@ -262,7 +262,7 @@ def register(server: MCPServer) -> None:
         "hf_token_id": "Saved Hugging Face token id from source_credentials, for a private repo.",
     })
     async def detect_model(ctx: Context[Any, Any], huggingface_repo: str | None = None, workspace: str | None = None,
-                           hf_token_id: int | None = None,
+                           hf_token_id: int | str | None = None,
                            asset: Annotated[str | None, Field(description=(
                                'Or an "asset_..." model in Asset Hub (from the assets tool) instead of a repo.'))] = None
                            ) -> dict[str, Any]:

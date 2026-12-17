@@ -3,6 +3,34 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
+## v1.17.0
+
+Needs `meshive` 1.15 or later.
+
+### Added
+
+- **Every tool takes a name or an id.** Servings, tasks, assets, machines, models, templates, webhooks, inference and
+  access keys, saved tokens, buckets, registry logins, secrets and invites (by email) can be given by the name the
+  console shows, as workspaces, pods and storage already could. A name that matches nothing or more than one thing is
+  refused with the candidates. With `confirm=true`, the resource a tool changes still has to be given by the id the
+  preview returned, because a name can move to another resource in between.
+- **The old name of a renamed workspace gets an answer.** The call stops with `workspace_renamed` and says the new name.
+  A name that changed by itself (a number added when the user joined a workspace with the same name, or a workspace that
+  became the Personal space) still works, unless another workspace of the user has that name now.
+
+### Changed
+
+- **With OAuth, a pod's or task's secret values are hidden in what it printed.** In `run_command`, `command_status` and
+  `logs` (pods, tasks and servings) the server replaces each value of the workload's secret variables with `***`, and
+  `hidden_secrets` names the variables; a pod's exit messages in `pods` and a failure's output in `transactions` are
+  hidden the same way. The user sees the values in the signed-in console. A connection made with an API key gets the
+  output unchanged. Only a value printed as it is gets replaced: one printed in another form (encoded or split) is not
+  recognized, values shorter than 6 characters are left as they are, and a pod that has not restarted since a saved
+  secret was changed still holds the old value, which is not hidden.
+- **An omitted `workspace` is the Personal space.** With several workspaces these tools used to ask, and with a Personal
+  space not used yet they went to the other workspace. Create previews keep naming the workspace and who is billed, and
+  list tools keep listing every workspace.
+
 ## v1.16.0
 
 Workspace secrets: an API key or token the user saved once in a workspace is used by name in an environment variable

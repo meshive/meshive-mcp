@@ -25,7 +25,7 @@ from ..serialize import mask_webhook_url, secret_webhook_prefix, to_dict, webhoo
 from ..workspace import needs_input, resolve_many
 from ._common import CREATE, DESTRUCTIVE, READ_ONLY, call, meshive_tool, preview
 
-_Webhook = Annotated[int, Field(description="The endpoint's `webhook_id` from the webhooks tool.")]
+_Webhook = Annotated[int | str, Field(description="The endpoint's label or `webhook_id` from the webhooks tool (the id with confirm=true).")]
 
 _SERVER_LIMIT = 200
 _EVENTS_STEP = 'Use names from webhooks(kind="events").'
@@ -148,7 +148,7 @@ def register(server: MCPServer) -> None:
             kind: Annotated[Literal["endpoints", "deliveries", "events"], Field(description=(
                 '"endpoints" (default): the workspace\'s endpoints; "deliveries": what was sent to them, newest '
                 'first; "events": the event types an endpoint can subscribe to.'))] = "endpoints",
-            webhook: Annotated[int | None, Field(description=(
+            webhook: Annotated[int | str | None, Field(description=(
                 "endpoints: show this one; deliveries: only this endpoint's."))] = None,
             request_id: Annotated[str | None, Field(description=(
                 "deliveries: only those about this inference request or task id."))] = None,
@@ -211,7 +211,7 @@ def register(server: MCPServer) -> None:
     @meshive_tool(server, "save_webhook", title="Save Webhook", annotations=CREATE, conditional_confirm=True)
     async def save_webhook(
             ctx: Context[Any, Any], workspace: str | None = None,
-            webhook: Annotated[int | None, Field(description=(
+            webhook: Annotated[int | str | None, Field(description=(
                 "The `webhook_id` of the endpoint to change; leave it out to create one."))] = None,
             url: Annotated[str | None, Field(description=(
                 "An https URL that reaches a public address; required to create. Not a Slack or Discord URL. On a "

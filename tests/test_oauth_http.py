@@ -55,6 +55,9 @@ async def test_discovery_and_tool_schemes(private, http):
         assert t["securitySchemes"] == t["_meta"]["securitySchemes"] == expected
     for name in oauth.ACTION_PATHS:
         assert "console_url" in by_name[name]["description"]
+    for name in oauth.HIDES_SECRET_VALUES:
+        assert "replaced with *** in the output, and hidden_secrets" in by_name[name]["description"]
+    assert "hidden_secrets" not in by_name["pods"]["description"]
     assert by_name["gpus"]["securitySchemes"][0] == {"type": "noauth"}
     assert by_name["guides"]["securitySchemes"][0] == {"type": "noauth"}
     assert by_name["command_status"]["securitySchemes"][0]["scopes"] == ["read", "write"]

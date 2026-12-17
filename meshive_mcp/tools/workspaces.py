@@ -247,7 +247,7 @@ def register(server: MCPServer) -> None:
     async def update_workspace(ctx: Context[Any, Any], workspace: str, name: str, confirm: bool = False,
                                operation_id: str | None = None) -> dict[str, Any]:
         """Rename a workspace (it needs the admin or billing role). Only the name changes: the id stays, so whatever uses
-        the id keeps working, and every member sees the new name.
+        the id keeps working. Scripts and tools that use the old name stop with an error, other members' too.
         `workspace` is required and never picked for you: pass its id, or its label for the preview.
         `name` is at most 63 characters and must differ from the names of the user's other workspaces (name_taken).
         With confirm=false (default) it only checks the name and changes nothing; call again with the workspace id and
@@ -262,7 +262,7 @@ def register(server: MCPServer) -> None:
                 est = await call(client.estimate_workspace_update, ws, name=name)
                 return _preview_by_id("update_workspace", ws, to_dict(est),
                                       f"Rename the workspace '{est.current_name}' to '{est.name}'? "
-                                      "Other members see the new name too.")
+                                      "Scripts that use the old name will stop with an error, other members' too.")
             updated = await call(client.update_workspace, ws, name=name)
         out = to_dict(updated)
         out["next_step"] = (f"The workspace is now named '{updated.name}'. Keep using its returned workspace id for calls: "
@@ -305,7 +305,7 @@ def register(server: MCPServer) -> None:
                 "Required, never picked for you: the workspace id (a label works on the preview only)."))],
             user: Annotated[str | None, Field(description=(
                 "The member's `email` from the workspaces tool's `members`. Pass this or `invite`."))] = None,
-            invite: Annotated[int | None, Field(description=(
+            invite: Annotated[int | str | None, Field(description=(
                 "An `invite_id` from the workspaces tool's `invites`, to cancel that invitation."))] = None,
             confirm: bool = False, operation_id: str | None = None) -> dict[str, Any]:
         """Remove a member from a workspace (`user` = their email from the workspaces tool), or cancel a pending invitation (`invite` = an invite_id from the workspaces tool's `invites`), only when the user asks. It needs the admin or billing role. You can't remove yourself, the only admin or the billing owner (member_not_removable says which; the fix is in the console).

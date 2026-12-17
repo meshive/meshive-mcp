@@ -42,6 +42,35 @@ async def test_truncated_output_says_how_to_read_big_output(mcp_client, fake, wi
     assert "head, tail, grep" in body["next_step"] and "background=true" in body["next_step"]
 
 
+async def test_hidden_secret_values_are_named_and_explained(mcp_client, fake, with_key, monkeypatch):
+    """With OAuth the server replaces the pod's secret values with *** and names the variables in hiddenSecrets."""
+    from meshive.models import CommandResult, CommandRun
+
+    async def run_command(self, pod, ws, command, *, timeout=20, background=False):
+        return CommandResult.from_dict({"podName": pod, "workspace": ws, "mode": "run", "exitCode": 0,
+                                        "stdout": "JUPYTER_PASSWORD=***\n", "hiddenSecrets": ["JUPYTER_PASSWORD"]})
+
+    async def get_command_run(self, pod, ws, run_id, *, tail=100):
+        return CommandRun.from_dict({"podName": pod, "workspace": ws, "runId": run_id, "state": "exited",
+                                     "exitCode": 0, "output": "token ***", "logPath": "/tmp/x",
+                                     "hiddenSecrets": ["HF_TOKEN", 7]})
+
+    def setup(inst):
+        monkeypatch.setattr(type(inst), "run_command", run_command)
+        monkeypatch.setattr(type(inst), "get_command_run", get_command_run)
+    fake["setup"] = setup
+    body = _payload(await mcp_client.call_tool("run_command", {"pod": "pod-1", "command": "printenv"}))
+    assert body["hidden_secrets"] == ["JUPYTER_PASSWORD"] and "replaced with ***" in body["note"]
+    assert "untrusted" in body["note"] and "Meshive console" in body["note"]
+    status = _payload(await mcp_client.call_tool("command_status", {"pod": "pod-1", "run_id": "run_0123456789ab"}))
+    assert status["hidden_secrets"] == ["HF_TOKEN"] and "replaced with ***" in status["note"]
+
+
+async def test_nothing_hidden_adds_nothing(mcp_client, fake, with_key):
+    body = _payload(await mcp_client.call_tool("run_command", {"pod": "pod-1", "command": "ls"}))
+    assert "hidden_secrets" not in body and "replaced with ***" not in body["note"]
+
+
 async def test_background_then_status(mcp_client, fake, with_key):
     body = _payload(await mcp_client.call_tool("run_command", {"pod": "pod-1", "command": "blender -b s.blend -a",
                                                                "background": True}))

@@ -34,8 +34,8 @@ MAX_DELETE_TASKS = 20
 # shown as a missing availability.
 _NOT_A_PROBE_FAILURE = frozenset({"no_api_key", "invalid_api_key", "unknown_workspace"})
 
-_OutputBucket = Annotated[int | Literal["managed"] | None, Field(description=(
-    'Where outputs go: a bucket_id from buckets, or "managed" for Meshive storage.'))]
+_OutputBucket = Annotated[int | str | None, Field(description=(
+    'Where outputs go: the label or bucket_id of a bucket from buckets, or "managed" for Meshive storage.'))]
 _DELETE_EFFECT = ("Output assets and billing history stay. The task disappears from lists, details and logs, and its "
                   "script, requirements, env and args are erased; this can't be undone.")
 
@@ -78,7 +78,7 @@ def _check_bucket_arg(output_bucket: Any) -> None:
         raise invalid_argument('`output_bucket` is a bucket_id from buckets, or "managed".')
 
 
-async def _sharing_refusal(client: Any, ws: str | None, registration_id: int | None, what: str) -> None:
+async def _sharing_refusal(client: Any, ws: str | None, registration_id: int | str | None, what: str) -> None:
     """Refuse turning sharing on for a model that can't share idle capacity, before the user is asked to agree to
     terms the server would then refuse ("Sharing Not Available"). The model is looked up in the workspace's own
     registrations, then in the official catalog; a model neither list shows is left to the server."""
@@ -114,7 +114,7 @@ def _bucket_dict(found: Any) -> dict[str, Any]:
     return {"bucket_id": found.credential_id, "label": found.label, "bucket": found.bucket}
 
 
-async def _deploy_availability(client: Any, registration_id: int, ws: str, cap: float,
+async def _deploy_availability(client: Any, registration_id: int | str, ws: str, cap: float,
                                max_context_tokens: int | None) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     """Best-effort: which GPUs that fit the model are free at or under the cap. A failed check (a viewer, an older
     server) leaves the preview without it."""
@@ -139,8 +139,8 @@ async def _deploy_availability(client: Any, registration_id: int, ws: str, cap: 
             "suggested_price_cap_per_hour_display": None if suggested is None else money.hourly(suggested)}, None
 
 
-def _check_task_args(script: str | None, project: dict[str, Any] | None, template_id: int | None,
-                     registry_login_id: int | None, env: dict[str, str] | None, input_assets: list[Any] | None,
+def _check_task_args(script: str | None, project: dict[str, Any] | None, template_id: int | str | None,
+                     registry_login_id: int | str | None, env: dict[str, str] | None, input_assets: list[Any] | None,
                      output_bucket: Any) -> None:
     """Refusals made before anything is sent."""
     if (script is None) == (project is None):
@@ -168,8 +168,8 @@ def _check_input_assets(input_assets: list[Any] | None) -> None:
                     f"{', '.join(extra)} isn't one of them. Nothing was submitted.", unsupported=extra)
 
 
-async def _task_echo(client: Any, ws: str, image: str | None, template_id: int | None,
-                     registry_login_id: int | None, project: dict[str, Any] | None,
+async def _task_echo(client: Any, ws: str, image: str | None, template_id: int | str | None,
+                     registry_login_id: int | str | None, project: dict[str, Any] | None,
                      input_assets: list[Any] | None, output_bucket: Any) -> dict[str, Any]:
     """How a task is set up, as a preview repeats it to the user."""
     if template_id is not None:
@@ -208,11 +208,11 @@ def register(server: MCPServer) -> None:
         "share_idle_capacity": "true lets other workspaces use the serving's idle capacity; needs sharing_consent.",
         "sharing_consent": "true only after the user agreed to the sharing terms the summary lists.",
     })
-    async def deploy_serving(ctx: Context[Any, Any], model_registration_id: int, price_cap_per_hour: float,
+    async def deploy_serving(ctx: Context[Any, Any], model_registration_id: int | str, price_cap_per_hour: float,
                              workspace: str | None = None, min_replicas: int = 1, max_replicas: int = 3,
                              autoscale: bool = True, max_context_tokens: int | None = None,
                              share_idle_capacity: bool = False,
-                             output_bucket: Annotated[int | Literal["managed"] | None, Field(description=(
+                             output_bucket: Annotated[int | str | Literal["managed"] | None, Field(description=(
                                  "A bucket_id from buckets for an image or video model's outputs; omit it or pass "
                                  '"managed" for Meshive storage.'))] = None,
                              sharing_consent: bool = False,
@@ -283,7 +283,7 @@ def register(server: MCPServer) -> None:
         "context_length": "Maximum context in tokens; omit for the detected one (detect_model).",
     })
     async def register_model(ctx: Context[Any, Any], huggingface_repo: str, workspace: str | None = None,
-                             name: str | None = None, framework: str | None = None, hf_token_id: int | None = None,
+                             name: str | None = None, framework: str | None = None, hf_token_id: int | str | None = None,
                              context_length: int | None = None,
                              takes_image: Annotated[bool | None, Field(description=(
                                  "Whether the model takes image input as well as text. Omit it to let Hugging Face "
@@ -313,7 +313,7 @@ def register(server: MCPServer) -> None:
     @meshive_tool(server, "delete_model", title="Delete Model", annotations=DESTRUCTIVE, arg_docs={
         "registration_id": "`registration_id` from the models tool.",
     })
-    async def delete_model(ctx: Context[Any, Any], registration_id: int, workspace: str | None = None,
+    async def delete_model(ctx: Context[Any, Any], registration_id: int | str, workspace: str | None = None,
                            confirm: bool = False, operation_id: str | None = None) -> dict[str, Any]:
         """Delete a model registration. It fails while a serving of that model is still deployed.
         With confirm=false (default) it only returns the registration; call again with confirm=true after the user agreed."""
@@ -343,7 +343,7 @@ def register(server: MCPServer) -> None:
         "share_idle_capacity": "Turns idle-capacity sharing on or off; turning it on needs sharing_consent.",
         "sharing_consent": "true only after the user agreed to the sharing terms the preview lists.",
     })
-    async def scale_serving(ctx: Context[Any, Any], serving: int, min_replicas: int | None = None,
+    async def scale_serving(ctx: Context[Any, Any], serving: int | str, min_replicas: int | None = None,
                             max_replicas: int | None = None, autoscale: bool | None = None,
                             price_cap_per_hour: float | None = None, output_bucket: _OutputBucket = None,
                             share_idle_capacity: bool | None = None, sharing_consent: bool = False,
@@ -453,7 +453,7 @@ def register(server: MCPServer) -> None:
         "serving": SERVING_ARG,
         "paused": "true (default) pauses, false resumes.",
     })
-    async def pause_serving(ctx: Context[Any, Any], serving: int, paused: bool = True,
+    async def pause_serving(ctx: Context[Any, Any], serving: int | str, paused: bool = True,
                             confirm: bool = False, operation_id: str | None = None) -> dict[str, Any]:
         """Pause (paused=true) or resume (paused=false) a serving. Paused servings stop billing and stop answering requests.
         Resuming restarts billing, so paused=false with confirm=false (default) only returns the serving's current state;
@@ -472,7 +472,7 @@ def register(server: MCPServer) -> None:
     @meshive_tool(server, "delete_serving", title="Delete Serving", annotations=DESTRUCTIVE, arg_docs={
         "serving": SERVING_ARG,
     })
-    async def delete_serving(ctx: Context[Any, Any], serving: int, confirm: bool = False, operation_id: str | None = None) -> dict[str, Any]:
+    async def delete_serving(ctx: Context[Any, Any], serving: int | str, confirm: bool = False, operation_id: str | None = None) -> dict[str, Any]:
         """Delete a serving and its endpoint. With confirm=false (default) it only returns the serving's current state;
         call again with confirm=true after the user agreed."""
         async with meshive_client(ctx) as client:
@@ -493,7 +493,7 @@ def register(server: MCPServer) -> None:
         "name": "Display name of the task.",
         "script": "Python source to run, at most 256 KiB. Pass this or `project`.",
         "image": "Container image to run in. Pass this or `template_id`.",
-        "template_id": "Template id from the templates tool, instead of `image`.",
+        "template_id": "Template name or id from the templates tool, instead of `image`.",
         "requirements": "Extra pip packages, as the text of a requirements.txt.",
         "env": ("Environment variables, as {name: value}. A value saved in the workspace is used by name, never copied: \"{{secret:NAME}}\" or \"{{hf_token:ID}}\" (source_credentials lists them); such a variable is secret by itself."),
         "secret_keys": "Names of the `env` variables that are secret.",
@@ -530,14 +530,14 @@ null, the server ignores the filter and uploads every file.
 To re-run a task, copy its settings from tasks(task=...); a secret env value can't be copied."""
 
     async def estimate_task(ctx: Context[Any, Any], name: str, script: str | None = None, workspace: str | None = None,
-                            image: str | None = None, template_id: int | None = None, requirements: str | None = None,
+                            image: str | None = None, template_id: int | str | None = None, requirements: str | None = None,
                             env: dict[str, str] | None = None, secret_keys: list[str] | None = None,
                             args: list[str] | None = None, gpu_model: str | None = None, gpu_count: int | None = None,
                             gpu_vram_gb: int | None = None, cpu_preset: str | None = None, max_duration: int = 3600,
                             webhook_url: str | None = None, input_assets: list[Any] | None = None,
                             max_price_per_hour: float | None = None,
                             output_include: list[str] | None = None, project: dict[str, Any] | None = None,
-                            registry_login_id: int | None = None,
+                            registry_login_id: int | str | None = None,
                             output_bucket: _OutputBucket = None) -> dict[str, Any]:
         """Estimate a one-off task's compute hourly price (total cost can be unknown) before submitting it; nothing runs.
         A `project`'s files are checked when the task is submitted, not here.
@@ -566,13 +566,13 @@ To re-run a task, copy its settings from tasks(task=...); a secret env value can
                  arg_docs=_TASK_ARG_DOCS)(estimate_task)
 
     async def submit_task(ctx: Context[Any, Any], name: str, script: str | None = None, workspace: str | None = None,
-                          image: str | None = None, template_id: int | None = None, requirements: str | None = None,
+                          image: str | None = None, template_id: int | str | None = None, requirements: str | None = None,
                           env: dict[str, str] | None = None, secret_keys: list[str] | None = None,
                           args: list[str] | None = None, gpu_model: str | None = None, gpu_count: int | None = None,
                           gpu_vram_gb: int | None = None, cpu_preset: str | None = None, max_duration: int = 3600,
                           webhook_url: str | None = None, input_assets: list[Any] | None = None,
                           max_price_per_hour: float | None = None, output_include: list[str] | None = None,
-                          project: dict[str, Any] | None = None, registry_login_id: int | None = None,
+                          project: dict[str, Any] | None = None, registry_login_id: int | str | None = None,
                           output_bucket: _OutputBucket = None,
                           confirm: bool = False, operation_id: str | None = None) -> dict[str, Any]:
         """Submit a one-off task (a script that runs to completion on a GPU or CPU). It is billed while it runs, up to

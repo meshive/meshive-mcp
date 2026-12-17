@@ -38,11 +38,11 @@ _OFFICIAL_STEP = ("Official templates can't be changed or deleted; nothing was c
                   "settings, create a custom template (save_template without template_id) if the user wants one.")
 
 
-def _official(template_id: int) -> ToolError:
+def _official(template_id: int | str) -> ToolError:
     return tool_error("official_template", f"Template {template_id} is an official template.", _OFFICIAL_STEP)
 
 
-async def _custom_call(client: Any, template_id: int, ws: str, fn: Any, *args: Any, **kwargs: Any) -> Any:
+async def _custom_call(client: Any, template_id: int | str, ws: str, fn: Any, *args: Any, **kwargs: Any) -> Any:
     """A change of a custom template. The server answers an official template's id like a missing one (not found);
     the template is read then, so that case says it is official instead of "check the id"."""
     try:
@@ -149,7 +149,7 @@ def register(server: MCPServer) -> None:
     })
     async def save_template(
             ctx: Context[Any, Any],
-            template_id: Annotated[int | None, Field(description=(
+            template_id: Annotated[int | str | None, Field(description=(
                 "A custom template to change, from the templates tool. Omit it to create one."))] = None,
             workspace: str | None = None,
             name: Annotated[str | None, Field(description=(
@@ -163,7 +163,7 @@ def register(server: MCPServer) -> None:
             ports: _Ports = None,
             volume_mounts: _Mounts = None,
             semantic_paths: _SemanticPaths = None,
-            registry_login_id: Annotated[int | None, Field(description=(
+            registry_login_id: Annotated[int | str | None, Field(description=(
                 "A `registry_login_id` from source_credentials for a private image; 0 removes it."))] = None,
             lock_public_ports: Annotated[bool, Field(description=(
                 'Public ports without their own "locked" are saved locked.'))] = True,
@@ -231,7 +231,7 @@ def register(server: MCPServer) -> None:
 
     @meshive_tool(server, "delete_template", title="Delete Custom Template", annotations=DESTRUCTIVE)
     async def delete_template(ctx: Context[Any, Any],
-                              template_id: Annotated[int, Field(description=(
+                              template_id: Annotated[int | str, Field(description=(
                                   "A custom template's `template_id` from the templates tool."))],
                               workspace: str | None = None, confirm: bool = False,
                               operation_id: str | None = None) -> dict[str, Any]:

@@ -284,7 +284,7 @@ def register(server: MCPServer) -> None:
         "since": "Start: YYYY-MM-DD (UTC) or an ISO 8601 time.",
         "until": "End: YYYY-MM-DD (UTC, that whole day included) or an ISO 8601 time.",
     })
-    async def activity(ctx: Context[Any, Any], kind: str = "actions", key: int | None = None,
+    async def activity(ctx: Context[Any, Any], kind: str = "actions", key: int | str | None = None,
                        outcome: str | None = None, action: str | None = None, since: str | None = None,
                        until: str | None = None, limit: int | None = None,
                        cursor: str | None = None) -> dict[str, Any]:

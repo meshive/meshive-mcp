@@ -4,13 +4,14 @@
 - Any other string is treated as a **label** (workspace_name) and its id is looked up — in practice models often put
   the label where the id goes. If not found, `unknown_workspace` is returned with the candidate list.
 - "all" means every workspace in list tools (same as the CLI's `pods --all`).
-- Omitted: picked automatically if there's 1 (a new account has only its Personal space), an error if 0, and an "ask
-  the user" response with the list if several — Personal first, so a user with several workspaces always chooses where a
-  resource goes. Create previews name the workspace and who is billed either way. List tools on an account with a Personal space list every
-  workspace instead of asking (reading creates nothing).
-- The server leaves a Personal space it added next to workspaces the account already used out of the default list
-  until something is created in it, so an omitted workspace keeps going where it went before. A label is looked up in
-  the full list, so "Personal" still finds it, and so does the name a Personal space had before it was renamed.
+- Omitted: the user's Personal space. On an account without one, the only workspace; an error if there is none, and an
+  "ask the user" response with the list if several. Create previews name the workspace and who is billed. List tools
+  on an account with a Personal space and others list every workspace instead (reading creates nothing, and what the
+  user means may be in any of them).
+- A label is looked up in the full list, a Personal space the server leaves out of the default list included. The old name
+  of a workspace someone renamed picks nothing: the error says the new name (retiredNames). A workspace whose name
+  changed by itself still answers to the old one (`_former_names`), unless another workspace of the user has that name
+  now: then nothing is picked either.
 The server stores no default (stateless). The model remembers it within the conversation.
 """
 from __future__ import annotations
@@ -64,10 +65,15 @@ def _personal(workspaces: list[Workspace]) -> str | None:
     return None
 
 
-def _previous_name(workspace: Workspace) -> str | None:
-    """The name a Personal space had before it was renamed (previousName), read from the raw item so an older SDK
-    model without the field still works."""
-    return getattr(workspace, "previous_name", None) or (getattr(workspace, "raw", None) or {}).get("previousName")
+def _former_names(workspace: Workspace) -> list[str]:
+    """Names the workspace still answers to. The server lists them in formerNames, without the ones the user has given
+    to another workspace since. A server that doesn't send the field says only what a Personal space was called before
+    (previousName). Read from the raw item, so an older SDK model without the fields still works."""
+    raw = getattr(workspace, "raw", None) or {}
+    if "formerNames" in raw:
+        return raw["formerNames"] or []
+    previous = raw.get("previousName")
+    return [previous] if previous and _personal([workspace]) else []
 
 
 async def all_workspaces(client: AsyncMeshive) -> list[Workspace]:
@@ -122,17 +128,30 @@ def in_workspace(item: Any, workspace: str, targets: WorkspaceTargets) -> dict[s
 def _by_label(workspaces: list[Workspace], label: str) -> str:
     wanted = name_key(label)
     hits = [w for w in workspaces if name_key(w.workspace_name) == wanted]
-    if not hits:
-        # A Personal space answers to the name it had before it was renamed "Personal".
-        hits = [w for w in workspaces if _personal([w]) and name_key(_previous_name(w)) == wanted]
+    former = [w for w in workspaces if w not in hits
+              and wanted in map(name_key, _former_names(w))]
+    retired = [w for w in workspaces if w not in hits
+               and wanted in map(name_key, (getattr(w, "raw", None) or {}).get("retiredNames") or [])]
+    former = former + retired
+    if hits and former:
+        names = " or ".join(f"'{w.workspace_name}'" for w in former)      # several: the user has to say which
+        raise tool_error("workspace_renamed", f"The user's workspace '{label}' was renamed to {names}, and another of "
+                         f"their workspaces is named '{label}' now.",
+                         "Nothing was done. Tell the user, ask which of these they mean, and call again with its "
+                         "`workspace` id.", workspaces=_summary(former + hits))
+    if len(former) == 1 and retired:
+        raise tool_error("workspace_renamed", f"The workspace '{label}' was renamed to '{retired[0].workspace_name}'.",
+                         "Nothing was done. Tell the user about the new name, and call again with it or the `workspace` "
+                         "id if that is the one they mean.", workspaces=_summary(retired))
+    hits = hits or former
     if len(hits) == 1:
         return hits[0].namespace_name
     if not hits:
         raise tool_error("unknown_workspace", f"No workspace with id or label '{label}'.",
-                         "Use one of the `workspace` ids listed here (not the label). "
-                         "If unsure, call the workspaces tool and ask the user.",
+                         "Use one of the workspaces listed here, by name or id. If unsure, ask the user.",
                          workspaces=_summary(workspaces))
-    raise tool_error("ambiguous_workspace", f"Several workspaces are labeled '{label}'.",
+    raise tool_error("ambiguous_workspace", f"'{label}' is a former name of several workspaces." if former else
+                     f"Several workspaces are labeled '{label}'.",
                      "Ask the user which one they mean and call again with its `workspace` id.",
                      workspaces=_summary(hits))
 
@@ -153,7 +172,10 @@ async def resolve(client: AsyncMeshive, workspace: str | None, *, required: bool
         return _by_label(await _read(all_workspaces, client), workspace)
     if not required:
         return None
-    workspaces = await _read(client.list_workspaces)
+    workspaces = await _read(all_workspaces, client)
+    personal = _personal(workspaces)
+    if personal:
+        return personal
     if len(workspaces) == 1:
         return workspaces[0].namespace_name
     if not workspaces:
@@ -191,6 +213,8 @@ async def resolve_many(client: AsyncMeshive, workspace: str | None, *, allow_all
         # Reading creates nothing, and what the user means may be in any of their workspaces — list them all rather
         # than asking. Tools that pass allow_all=False ask like `resolve`.
         return WorkspaceTargets([w.namespace_name for w in workspaces], workspaces)
+    elif not allow_all and _personal(everything := await _read(all_workspaces, client)):
+        workspaces, one = everything, _personal(everything)
     elif len(workspaces) == 1:
         one = workspaces[0].namespace_name
     elif not workspaces:

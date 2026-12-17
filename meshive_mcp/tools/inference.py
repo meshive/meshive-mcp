@@ -28,7 +28,7 @@ from ._common import DESTRUCTIVE, DESTRUCTIVE_NON_IDEMPOTENT, READ_ONLY, REVEAL,
 from .write_endpoints import _issue
 
 _RequestId = Annotated[str, Field(description="The request's `request_id` (req_...) from inference_requests.")]
-_KeyId = Annotated[int, Field(description="The key's `key_id` from inference_keys.")]
+_KeyId = Annotated[int | str, Field(description="The key's name or `key_id` from inference_keys (the id with confirm=true).")]
 
 # The server lists at most this many requests or deliveries; the tool pages them locally.
 _SERVER_LIMIT = 200

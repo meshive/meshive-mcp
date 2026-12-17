@@ -228,8 +228,8 @@ async def test_workspace_needs_input(mcp_client, fake, with_key):
     assert body["workspaces"][1]["label"] == "prod"
 
 
-async def test_omitted_workspace_with_personal_and_shared_asks(mcp_client, fake, with_key):
-    """An account with a Personal space and a shared workspace is asked, Personal first; list tools list both."""
+async def test_omitted_workspace_is_personal_and_lists_cover_every_workspace(mcp_client, fake, with_key):
+    """With a Personal space and a shared workspace, an omitted workspace is the Personal space; list tools list both."""
     from meshive.models import Workspace
     personal = Workspace.from_dict({"namespaceName": "aaaaaaaaaaaaaaaa", "workspaceName": "Personal", "isPersonal": True})
     from conftest import _ws
@@ -239,15 +239,9 @@ async def test_omitted_workspace_with_personal_and_shared_asks(mcp_client, fake,
     assert "needs_input" not in body
     calls = fake["last"].calls
     assert ("list_pods", ("aaaaaaaaaaaaaaaa",), {}) in calls and ("list_pods", ("0123456789abcdef",), {}) in calls
-    # single-workspace tools ask instead of picking Personal, with Personal listed first
     from meshive_mcp.workspace import resolve, resolve_many
-    asked = await resolve(fake["last"], None)
-    assert asked["needs_input"] == "workspace"
-    assert [(w["workspace"], w["personal"]) for w in asked["workspaces"]] == [
-        ("aaaaaaaaaaaaaaaa", True), ("0123456789abcdef", False)]
-    asked_many = await resolve_many(fake["last"], None, allow_all=False)
-    assert asked_many["needs_input"] == "workspace"
-    assert asked_many["workspaces"][0]["personal"] is True
+    assert await resolve(fake["last"], None) == "aaaaaaaaaaaaaaaa"
+    assert list(await resolve_many(fake["last"], None, allow_all=False)) == ["aaaaaaaaaaaaaaaa"]
 
 
 async def test_omitted_workspace_only_personal_uses_it(mcp_client, fake, with_key):
@@ -268,22 +262,73 @@ def _personal_ws(previous=None):
                                 "previousName": previous, "ownerEmails": ["ana@example.com"]})
 
 
-async def test_personal_left_out_of_the_list_keeps_the_old_default(mcp_client, fake, with_key):
-    """A Personal space added next to a workspace the user already used and never used itself is not in the default
-    list: an omitted workspace still goes to the old one, without asking."""
-    def setup(inst):
-        inst.hidden_workspaces = [_personal_ws()]
-    fake["setup"] = setup
-    body = _payload(await mcp_client.call_tool("pods", {}))
-    assert "needs_input" not in body
-    assert ("list_pods", ("0123456789abcdef",), {}) in fake["last"].calls
+async def test_personal_left_out_of_the_list_is_still_the_default(mcp_client, fake, with_key):
+    """A Personal space added next to a workspace the user already used, and empty so far, is not in the default list.
+    It is what an omitted workspace means all the same, so a new resource lands there and the question says so."""
     from meshive_mcp.workspace import resolve
-    assert await resolve(fake["last"], None) == "0123456789abcdef"
+
+    fake["setup"] = lambda inst: setattr(inst, "hidden_workspaces", [_personal_ws()])
+    await mcp_client.call_tool("pods", {})
+    assert await resolve(fake["last"], None) == "aaaaaaaaaaaaaaaa"
+
+
+async def test_the_old_name_of_a_workspace_someone_renamed_says_the_new_one(mcp_client, fake, with_key):
+    from meshive.models import Workspace
+    renamed = Workspace.from_dict({"namespaceName": "bbbbbbbbbbbbbbbb", "workspaceName": "prod-old",
+                                   "formerNames": [], "retiredNames": ["prod"]})
+    other = Workspace.from_dict({"namespaceName": "cccccccccccccccc", "workspaceName": "lab", "formerNames": []})
+    fake["setup"] = lambda inst: setattr(inst, "workspaces", [renamed, other])
+    refused = await mcp_client.call_tool("pods", {"workspace": "Prod"})
+    body = _payload(refused)
+    assert refused.is_error and body["code"] == "workspace_renamed"
+    assert body["message"] == "The workspace 'Prod' was renamed to 'prod-old'."
+    assert [w["workspace"] for w in body["workspaces"]] == ["bbbbbbbbbbbbbbbb"]
+    other.workspace_name = "prod"                                       # taken by another workspace: still nothing is picked
+    body = _payload(await mcp_client.call_tool("pods", {"workspace": "prod"}))
+    assert body["code"] == "workspace_renamed"
+    assert [w["workspace"] for w in body["workspaces"]] == ["bbbbbbbbbbbbbbbb", "cccccccccccccccc"]
+    assert not [c for c in fake["last"].calls if c[0] == "list_pods"]
+
+
+async def test_a_renamed_workspace_answers_to_its_old_name_unless_another_took_it(mcp_client, fake, with_key):
+    from meshive.models import Workspace
+    mine = Workspace.from_dict({"namespaceName": "bbbbbbbbbbbbbbbb", "workspaceName": "research-2",
+                                "formerNames": ["research", "lab"]})
+    joined = Workspace.from_dict({"namespaceName": "cccccccccccccccc", "workspaceName": "Research"})
+    fake["setup"] = lambda inst: setattr(inst, "workspaces", [mine, joined])
+    await mcp_client.call_tool("pods", {"workspace": "Lab"})
+    assert ("list_pods", ("bbbbbbbbbbbbbbbb",), {}) in fake["last"].calls
+    refused = await mcp_client.call_tool("pods", {"workspace": "research"})
+    body = _payload(refused)
+    assert refused.is_error and body["code"] == "workspace_renamed" and "'research-2'" in body["message"]
+    assert [w["workspace"] for w in body["workspaces"]] == ["bbbbbbbbbbbbbbbb", "cccccccccccccccc"]
+    assert not [c for c in fake["last"].calls if c[0] == "list_pods"]
+
+
+async def test_the_error_names_every_workspace_that_had_the_name(mcp_client, fake, with_key):
+    from meshive.models import Workspace
+    fake["setup"] = lambda inst: setattr(inst, "workspaces", [
+        Workspace.from_dict({"namespaceName": "a" * 16, "workspaceName": "lab-old", "retiredNames": ["lab"]}),
+        Workspace.from_dict({"namespaceName": "b" * 16, "workspaceName": "lab-2", "formerNames": ["lab"]}),
+        Workspace.from_dict({"namespaceName": "c" * 16, "workspaceName": "lab"})])
+    body = _payload(await mcp_client.call_tool("pods", {"workspace": "lab"}))
+    assert body["code"] == "workspace_renamed" and "renamed to 'lab-2' or 'lab-old'," in body["message"]
+    assert [w["label"] for w in body["workspaces"]] == ["lab-2", "lab-old", "lab"]
+
+
+async def test_a_former_name_of_two_workspaces_is_not_guessed(mcp_client, fake, with_key):
+    from meshive.models import Workspace
+    fake["setup"] = lambda inst: setattr(inst, "workspaces", [
+        Workspace.from_dict({"namespaceName": c * 16, "workspaceName": f"lab-{c}", 
+                             **{old: ["lab"]}}) for c, old in (("b", "formerNames"), ("c", "retiredNames"))])
+    body = _payload(await mcp_client.call_tool("pods", {"workspace": "lab"}))
+    assert body["code"] == "ambiguous_workspace" and body["message"] == "'lab' is a former name of several workspaces."
+    assert [w["label"] for w in body["workspaces"]] == ["lab-b", "lab-c"]
 
 
 async def test_label_finds_a_left_out_personal_and_its_previous_name(mcp_client, fake, with_key):
     """workspace="Personal" reaches a Personal space left out of the default list, and so does the name it had before
-    it was renamed. An exact label still wins over a previous name."""
+    it was renamed."""
     from meshive_mcp.workspace import resolve, resolve_many
     def setup(inst):
         inst.hidden_workspaces = [_personal_ws("my-workspace-ab12")]
@@ -298,6 +343,36 @@ async def test_label_finds_a_left_out_personal_and_its_previous_name(mcp_client,
     by_id = await resolve_many(client, "aaaaaaaaaaaaaaaa")
     assert by_id.names["aaaaaaaaaaaaaaaa"] == "Personal"
     assert await resolve(client, "research") == "0123456789abcdef"
+
+
+@pytest.mark.parametrize("names", [{"previousName": "my-workspace-ab12"},
+                                   {"previousName": "my-workspace-ab12", "formerNames": ["my-workspace-ab12"]}])
+async def test_the_old_name_of_a_personal_space_is_not_guessed_either(mcp_client, fake, with_key, names):
+    """Another workspace the user is in can be given the name their Personal space had. A call that still uses the name
+    stops instead of going there."""
+    from meshive.models import Workspace
+    personal = Workspace.from_dict({"namespaceName": "aaaaaaaaaaaaaaaa", "workspaceName": "Personal",
+                                    "isPersonal": True, **names})
+    shared = Workspace.from_dict({"namespaceName": "bbbbbbbbbbbbbbbb", "workspaceName": "my-workspace-ab12"})
+    fake["setup"] = lambda inst: setattr(inst, "workspaces", [personal, shared])
+    refused = await mcp_client.call_tool("upload_asset", {"workspace": "my-workspace-ab12",
+                                                          "files": [{"path": "a.txt", "size_bytes": 4}]})
+    body = _payload(refused)
+    assert refused.is_error and body["code"] == "workspace_renamed"
+    assert [w["workspace"] for w in body["workspaces"]] == ["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"]
+    assert not [c for c in fake["last"].calls if c[0] == "start_asset_upload"]
+
+
+async def test_a_name_the_user_gave_to_another_workspace_is_that_workspace(mcp_client, fake, with_key):
+    """The server leaves such a name out of formerNames."""
+    from meshive.models import Workspace
+    from meshive_mcp.workspace import resolve
+    personal = Workspace.from_dict({"namespaceName": "aaaaaaaaaaaaaaaa", "workspaceName": "Personal", "isPersonal": True,
+                                    "previousName": "my-workspace-ab12", "formerNames": []})
+    other = Workspace.from_dict({"namespaceName": "bbbbbbbbbbbbbbbb", "workspaceName": "my-workspace-ab12"})
+    fake["setup"] = lambda inst: setattr(inst, "workspaces", [personal, other])
+    await mcp_client.call_tool("pods", {})
+    assert await resolve(fake["last"], "my-workspace-ab12") == "bbbbbbbbbbbbbbbb"
 
 
 async def test_create_questions_say_where_and_who_pays(mcp_client, fake, with_key):
