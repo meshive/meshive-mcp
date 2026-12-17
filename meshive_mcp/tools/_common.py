@@ -140,6 +140,8 @@ _WRITES |= {"remove_member", "cancel_invite", "update_profile"}
 _WRITES |= {"set_fan_curve"}
 # Setting or removing a monthly spending limit.
 _WRITES |= {"set_spending_limit", "remove_spending_limit"}
+# A pod's auto-stop, and postponing it.
+_WRITES |= {"set_auto_stop", "keep_pod_running"}
 # SDK methods that change something but are sent without an operation_id, so the server keeps no operation record and
 # a repeated call runs again. connect_storage, ssh_access, reveal_machine_credentials and issue_install_command are
 # left out of _WRITES on purpose: their responses carry a password or an install command, which the server must not

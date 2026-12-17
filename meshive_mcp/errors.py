@@ -31,6 +31,11 @@ try:    # SDK 1.2: connect_storage found the storage in phase "error"
 except ImportError:     # an SDK without it reports the failure as a phase in the result instead
     StorageConnectionError = None  # type: ignore[assignment,misc]
 
+try:    # an SDK with pod auto-stop
+    from meshive.exceptions import AutoStopUnavailableError
+except ImportError:     # an SDK without it has no auto-stop arguments to refuse
+    AutoStopUnavailableError = None  # type: ignore[assignment,misc]
+
 CONSOLE_URL = "https://console.meshive.ai"
 
 KEYS_PAGE = f"{CONSOLE_URL}, Credentials > SDK & CLI keys"
@@ -149,6 +154,61 @@ def lock_unavailable(reason: str, *, pod_request: bool) -> ToolError:
     else:
         next_step = _NEXT_STEP_LOCK_OFF if reason == "disabled" else _NEXT_STEP_LOCK_UNSUPPORTED
     return tool_error("endpoint_lock_unavailable", message, next_step, reason=reason)
+
+
+# --- Pod auto-stop ---
+# A request that turns auto-stop on while the platform has it turned off, or on a server (or SDK) that predates it.
+# Going ahead without auto-stop is the user's decision: the pod would run, and be billed, until someone stops it.
+_AUTO_STOP_UNAVAILABLE = {
+    "disabled": "Auto-stop is turned off on Meshive right now, so it can't be turned on.",
+    "unsupported": "This Meshive server doesn't support auto-stop yet.",
+}
+_NEXT_STEP_AUTO_STOP_UNAVAILABLE = (
+    "Nothing was created or changed. Tell the user. Never create a pod without the auto-stop the user asked for on "
+    "your own: it would run, and be billed, until someone stops it. Only if the user agrees, create it without "
+    "stop_after_minutes, stop_at and idle_stop_minutes, and they stop it themselves (stop_pod). {when}")
+_AUTO_STOP_WHEN = {"disabled": "Turning auto-stop off (set_auto_stop timer_off / idle_off) still works. Try again "
+                               "later; don't retry in a loop.",
+                   "unsupported": "Don't retry."}
+
+
+def auto_stop_unavailable(reason: str) -> ToolError:
+    reason = reason if reason in _AUTO_STOP_UNAVAILABLE else "disabled"
+    return tool_error("auto_stop_unavailable", _AUTO_STOP_UNAVAILABLE[reason],
+                      _NEXT_STEP_AUTO_STOP_UNAVAILABLE.format(when=_AUTO_STOP_WHEN[reason]), reason=reason)
+
+
+# set_auto_stop's own reading of the server's refusals, by detail.code (the titles are generic).
+_AUTO_STOP_CODES = {
+    "auto_stop_timer_pod_stopped": (
+        "auto_stop_pod_stopped",
+        "Nothing was changed. A time stop is for one run, and this pod is stopped. If the user wants one for its next "
+        "run, start the pod first (start_pod, which resumes billing: ask them) and set it once the pod is running. An "
+        "idle stop can be set on a stopped pod."),
+    "auto_stop_pod_state": (
+        "auto_stop_pod_state",
+        "Nothing was changed. Keep running works only while the pod is running, and nothing can be set on a pod that "
+        "is being deleted. Check its status with the pods tool."),
+    "auto_stop_firing": (
+        "auto_stop_firing",
+        "Nothing was changed: auto-stop is stopping this pod right now. Wait until the pods tool shows it stopped; it "
+        "runs again only if the user agrees to start it (start_pod)."),
+    "auto_stop_conflict": (
+        "conflict",
+        "Nothing was changed: the pod's auto-stop changed at the same moment. Read it again with the pods tool, then "
+        "call again only if the change is still needed."),
+}
+
+
+def auto_stop_error(exc: BaseException | None) -> ToolError | None:
+    """set_auto_stop's own reading of a server refusal, or None to keep the general one."""
+    if not isinstance(exc, MeshiveAPIError) or exc.status_code != 409:
+        return None
+    found = _AUTO_STOP_CODES.get(_server_code(exc) or "")
+    if found is None:
+        return None
+    code, next_step = found
+    return tool_error(code, exc.message or exc.title, next_step)
 
 
 def lock_unavailable_reason(error: ToolError) -> str | None:
@@ -303,6 +363,11 @@ _WORKSPACE_NOT_READY = ("No pod or task was created. Call the `workspaces` tool 
 # The kind of 400 is told apart by detail.title too. Extra info (allowed, keys, port, name, maxLength, templatePorts,
 # attached, paths, currentSizeGb, failed, available) is passed on.
 _BAD_REQUEST_CODES = {
+    # A time or idle stop the server refuses (out of range, a stop time without a time zone).
+    "invalid auto-stop": ("invalid_auto_stop",
+                          "Nothing was created or changed. Fix the value as the message says (today a time stop is 5 "
+                          "minutes to 7 days ahead, and stop_at needs a time zone offset; an idle stop is 10 to 720 "
+                          "minutes), then call again."),
     # The operation_id was already used for a request with other arguments, which may have run. Neither "fix the
     # arguments" nor "retry with the same operation_id" helps: that earlier operation has to be looked up first.
     "idempotency-key reused": ("operation_id_reused",
@@ -956,6 +1021,8 @@ def translate(exc: BaseException) -> ToolError:
                               "The workspace id is wrong or not the user's. Call the workspaces tool and use "
                               "the `namespace_name` value (not the label).")
         return tool_error("forbidden", msg, NEXT_STEP_FORBIDDEN)
+    if AutoStopUnavailableError is not None and isinstance(exc, AutoStopUnavailableError):
+        return auto_stop_unavailable(exc.reason)
     if isinstance(exc, NotFoundError):
         if exc.title == "Pod Creation Failed":
             # The pod is gone because creating it failed, not because of a wrong id — re-listing won't find it.
