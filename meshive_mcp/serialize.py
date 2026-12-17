@@ -112,6 +112,13 @@ _USD_FIELDS: dict[str, set[str]] = {
     "SharedAccrual": {"gross", "amount"},
     "SharedEarningModel": {"gross"},
     "Referral": {"total_earned", "reward_cap"},
+    # Monthly spending limits: amounts are strings with 2 decimals, in USD.
+    "SpendingLimitSetting": {"monthly_limit"},
+    "SpendingLimitWorkspaceSpend": {"spent"},
+    "AccountSpendingLimit": {"spent_this_month"},
+    "WorkspaceSpendingLimit": {"spent_this_month"},
+    "SpendingLimitAccountSummary": {"monthly_limit", "spent_this_month"},
+    "SpendingLimitBlock": {"monthly_limit", "spent"},
 }
 # A pod estimate breakdown is a set of hourly amounts like {"gpu": "0.068", ...} — the console's Receipt shows 3 decimals per line too.
 _HOURLY_DICT_FIELDS = {("PodEstimate", "breakdown"), ("PodUpdateEstimate", "breakdown")}
@@ -298,6 +305,12 @@ def to_dict(obj: Any) -> Any:
             out["platform"] = obj.platform or webhook_platform(obj.url)
         if cls == "WebhookEndpoint":
             out["signed"] = out["platform"] == "generic"
+        # A pod's auto-stop carries only what is set (most fields are null at any time), and a pod carries the key only
+        # while auto-stop is on.
+        if cls == "AutoStop":
+            out = {k: v for k, v in out.items() if v is not None and not (k == "stopping" and v is False)}
+        if cls == "Pod" and out.get("auto_stop", False) is None:
+            del out["auto_stop"]
         return out
     if isinstance(obj, dict):
         return {str(k): to_dict(v) for k, v in obj.items() if k not in _DROP}

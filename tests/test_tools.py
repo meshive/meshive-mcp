@@ -20,6 +20,8 @@ WRITE_TOOLS = {"set_port_lock", "set_port_preflight", "revoke_browser_sessions",
                "delete_machine", "send_host_message", "mark_host_messages_read", "machine_credentials",
                "host_install_command", "run_command", "upload_asset", "finish_upload", "send_feedback",
                "update_asset", "delete_asset", "delete_asset_files"}
+# A pod's auto-stop: setting, changing or postponing it converges on repeated calls, like stop_pod.
+WRITE_TOOLS |= {"set_auto_stop"}
 DESTRUCTIVE = {"delete_pod", "delete_storage", "delete_serving", "delete_model", "delete_workspace", "delete_machine",
                "run_command", "revoke_access_key", "revoke_browser_sessions", "delete_asset", "delete_asset_files",
                "finish_upload", "maintenance_window", "start_pod", "update_pod", "set_watched_folders",
@@ -63,6 +65,9 @@ WRITE_TOOLS |= {"remove_member", "update_account"}
 DESTRUCTIVE |= {"remove_member"}
 # A hosted GPU machine's fan curve.
 WRITE_TOOLS |= {"set_fan_curve"}
+# The monthly spending limit.
+READ_TOOLS |= {"spending_limits"}
+WRITE_TOOLS |= {"set_spending_limit"}
 # Claude Code keeps at most this many characters (UTF-16 code units) of a tool description.
 DESCRIPTION_LIMIT = 4096
 
@@ -79,7 +84,7 @@ def _payload(result):
 async def test_tool_list_and_annotations(mcp_client):
     tools = (await mcp_client.list_tools()).tools
     names = {t.name for t in tools}
-    assert names == READ_TOOLS | WRITE_TOOLS and len(tools) == 99
+    assert names == READ_TOOLS | WRITE_TOOLS and len(tools) == 102
     for t in tools:
         assert t.annotations is not None, t.name
         assert t.annotations.read_only_hint is (t.name in READ_TOOLS), t.name
@@ -1199,7 +1204,8 @@ CONFIRM_EXCEPTIONS = {"pause_serving", "scale_serving", "set_machine_listing", "
 # Writes without `confirm`, as in the console.
 NO_CONFIRM_WRITES = {"stop_pod", "restart_pod", "stop_task", "register_model", "ssh_access",
                      "retry_machine_setup", "mark_host_messages_read", "run_command", "upload_asset", "finish_upload",
-                     "update_asset", "save_template", "cancel_inference_request", "update_account"}
+                     "update_asset", "save_template", "cancel_inference_request", "update_account",
+                     "set_auto_stop"}
 
 
 async def test_server_instructions_cover_every_tool_that_takes_confirm(mcp_client):

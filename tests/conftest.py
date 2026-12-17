@@ -21,6 +21,7 @@ from meshive.models import (ModelAvailability, TaskCounts, TaskGpu, TaskOutputsD
 from meshive.exceptions import NotFoundError
 from meshive.models import CommandResult, CommandRun, UploadedAsset, UploadSession
 from meshive.models import AccessKey, AccessKeyCreated, BrowserSessionsRevoked, PortLock, PortPreflight
+from meshive.models import AutoStopResult
 from meshive.models import (DowntimeEvent, HostMessage, InstallCommand, ListingCheck, ListingResult, Machine,
                             MachineCredentials, MachineDeleteCheck, MachineDeleted, MachineDetail, MaintenanceAction,
                             MaintenanceEstimate, MaintenanceWindow, MessageSent, MessagesRead, Payout, PayoutAccount,
@@ -318,6 +319,8 @@ class FakeMeshive:
         self.named_pods: list[Pod] = []
         # create_pod's podName (None = a server that doesn't return it yet).
         self.created_pod_name: str | None = None
+        # What set_auto_stop and keep_pod_running answer as the pod's auto-stop (None = all off).
+        self.auto_stop: dict | None = dict(self.AUTO_STOP)
         # More keys of get_pod_logs' answer as the API sends them (previous, note, source, ...).
         self.log_fields: dict = {}
         # More keys of get_transaction's answer as the API sends them (transactionSteps, ...).
@@ -532,6 +535,20 @@ class FakeMeshive:
         return result
 
     async def restart_pod(self, pod, ws, **kw): return await self._action("restart_pod", "pod", pod, ws, **kw)
+
+    # A pod's auto-stop as the API answers it (None: everything is off).
+    AUTO_STOP = {"timerAt": "2026-12-18T01:00:00Z", "idleMinutes": 30, "idleState": "active",
+                 "idleSignals": {"gpu": True, "cpu": False, "disk": None, "network": True},
+                 "idleCheckedAt": "2026-12-17T23:59:00Z", "stopAt": "2026-12-18T01:00:00Z", "stopKind": "timer",
+                 "stopping": False}
+
+    async def set_auto_stop(self, pod, ws, **kw):
+        self._rec("set_auto_stop", pod, ws, **kw)
+        return AutoStopResult.from_dict({"statefulsetName": pod[:-2], "autoStop": self.auto_stop})
+
+    async def keep_pod_running(self, pod, ws, **kw):
+        self._rec("keep_pod_running", pod, ws, **kw)
+        return AutoStopResult.from_dict({"statefulsetName": pod[:-2], "autoStop": self.auto_stop})
     async def delete_pod(self, pod, ws, **kw): return await self._action("delete_pod", "pod", pod, ws, **kw)
 
     # update_pod arguments that guard an edit or carry consent rather than change the pod.

@@ -3,6 +3,39 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
+## v1.18.0
+
+Needs `meshive` 1.16 or later.
+
+### Added
+
+- **Monthly spending limit.** `spending_limits` shows a limit and what has been charged this month (a UTC calendar
+  month), and `set_spending_limit` sets, changes or removes it, with `confirm` like other writes (the preview says when
+  the new limit is already reached, which would stop running work at once). Without `workspace` both work on the user's
+  **account** limit (what everything they pay for adds up to), not their Personal space; with it, on one space's limit,
+  which only its billing user can change. At 100% with `stop_at_limit` on (the default), running pods stop (files kept),
+  servings pause and running tasks stop, and new pods, tasks and servings are refused until the month resets or the limit
+  is raised; storage keeps billing and nothing is deleted. With `stop_at_limit` off it only emails, at 50%, 80% and 100%.
+- **The error `spending_limit_reached`** (a new pod, task or serving refused by a limit), with `scope` (`workspace` or
+  `account`) and a `next_step`: raise or remove the limit with the user's consent, or wait for the reset. It is not
+  `insufficient_credit`, since adding credit doesn't help. Needs a Meshive API server that has spending limits; an older
+  one answers these tools as unsupported.
+- **Pod auto-stop.** A pod can stop itself, the way `stop_pod` stops it (pod billing stops, attached storage stays
+  and is still billed): a time stop for one run, after some minutes or at a time, and an idle stop kept across runs,
+  after some minutes with no GPU, CPU, disk or network use. A 2-minute warning comes first.
+  - New tool `set_auto_stop` (102 tools now) sets, changes or turns off a pod's auto-stop without restarting it
+    (`stop_after_minutes`, `stop_at` with a time zone offset, `idle_stop_minutes`, `timer_off`, `idle_off`), and
+    `keep_running_minutes` postpones a coming stop like the console's Keep running button. It takes no `confirm`, like
+    `stop_pod`: it only ends billing sooner, and turning it off or postponing it leaves a running pod running.
+  - `create_pod` and `estimate_pod` take `stop_after_minutes`, `stop_at` and `idle_stop_minutes`; the preview says
+    when the pod would stop itself.
+  - `pods` shows `auto_stop` while it is on: the next stop (`stop_at`, `stop_kind`), the time stop and the idle stop,
+    and for one pod what it saw in use (`idle_signals`).
+  - When auto-stop is turned off on Meshive, or the server or SDK predates it, the answer is `auto_stop_unavailable`
+    and nothing is created or changed: an agent never goes ahead without auto-stop on its own. Values out of range
+    answer `invalid_auto_stop`, a time stop on a stopped pod `auto_stop_pod_stopped`, and a pod that auto-stop is
+    stopping right now `auto_stop_firing`.
+
 ## v1.17.0
 
 Needs `meshive` 1.15 or later.

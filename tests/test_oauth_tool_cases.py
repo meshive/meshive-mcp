@@ -15,7 +15,7 @@ pytest_plugins = ("oauth_case_fixtures",)
 @pytest.mark.anyio
 async def test_every_registered_tool_has_one_base_case(mcp_client):
     tools = (await mcp_client.list_tools()).tools
-    assert len(tools) == 99
+    assert len(tools) == 102
     assert Counter(t.name for t in tools) == Counter(case.tool for case in CASES)
     by_name = {tool.name: tool for tool in tools}
     for case in (*CASES, *VARIANTS):

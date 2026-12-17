@@ -69,6 +69,8 @@ CASES = (
           template_id=457, gpu_model="RTX 3060", **YES),
     write("start_pod", "start_pod", ADMIN, "resume pod billing", workspace=WS, pod=POD, placement="same_node", **YES),
     write("stop_pod", "stop_pod", ADMIN, "stop a pod", workspace=WS, pod=POD, **OP),
+    write("set_auto_stop", "set_auto_stop", ADMIN, "schedule a pod stop", workspace=WS, pod=POD,
+          stop_after_minutes=120, **OP),
     write("restart_pod", "restart_pod", ADMIN, "restart a pod", workspace=WS, pod=POD, **OP),
     write("update_pod", "update_pod", ADMIN, "rename a pod", workspace=WS, pod=POD, name="renamed", **YES),
     write("delete_pod", "delete_pod", ADMIN, "delete a pod", workspace=WS, pod=POD, **YES),
@@ -165,6 +167,8 @@ CASES = (
           workspace=WS, user="bob@example.com", **YES),
     write("update_account", "update_profile", ACCOUNT, "change the account display name", username="Ada", **OP),
     write("set_fan_curve", "set_fan_curve", HOST, "change GPU fan control", machine=MACHINE_ID, mode="driver", **YES),
+    read("spending_limits", "get_spending_limit", ACCOUNT),
+    write("set_spending_limit", "set_spending_limit", ACCOUNT, "change a monthly spending limit", monthly_limit=300, **YES),
 )
 
 VARIANTS = (
@@ -174,6 +178,8 @@ VARIANTS = (
     read("gpus", "list_gpus", ACCOUNT, rental_type="spot"),
     read("gpus", "list_task_gpus", ACCOUNT, rental_type="task"),
     read("pods", "get_pod", MEMBER, scope="read write", delivery="console", workspace=WS, pod=POD, show_secrets=True),
+    write("set_auto_stop", "keep_pod_running", ADMIN, "postpone a pod stop", workspace=WS, pod=POD,
+          keep_running_minutes=60, **OP),
     read("account", "list_api_keys", ACCOUNT, delivery="metadata", include_api_keys=True),
     read("account", "list_ssh_keys", ACCOUNT, delivery="metadata", include_ssh_keys=True),
     read("tasks", "get_task", MEMBER, workspace=WS, task=TASK, include_code=True),
