@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import re
+from datetime import datetime
 from typing import Annotated, Any
 
 from mcp.server.mcpserver import Context, MCPServer
@@ -17,7 +18,8 @@ from pydantic import Field
 
 from .. import money
 from ..client import meshive_client
-from ..errors import lock_unavailable, lock_unavailable_reason
+from ..errors import (auto_stop_error, auto_stop_unavailable, invalid_argument, lock_unavailable,
+                      lock_unavailable_reason)
 from ..serialize import to_dict
 from ..workspace import needs_input, place, resolve, resolve_pod, resolve_storage
 from . import _ports
@@ -36,7 +38,8 @@ CPU pod: omit `gpu_model`; `cpu_line` picks the CPU line (from the cpus tool; de
 `max_price_per_hour` caps the compute hourly rate; existing storage you attach and Asset Hub retention are billed separately.
 `input_assets` places Asset Hub assets in the pod. New files in the template's output folders and in `watched_folders` are uploaded as assets; `watched_template_folders` changes the template's folders and `harvest_destination` where the files go.
 `model_set` adds one model set to the pod, and `hf_token_id` is the token a set gated on Hugging Face needs; the set's files are added before the pod is created, often several minutes.
-Ports exposed over HTTPS are created locked: only workspace members signed in to the console and requests with one of the port's access keys get through, and anything else gets 401. `lock_public_ports=false` (or "locked": false on a port) creates them open to anyone who knows the URL: only when the user explicitly asks for that. One exception: a template port whose template sets it open is created open; the preview lists it as `open_by_template` and says how to lock it."""
+Ports exposed over HTTPS are created locked: only workspace members signed in to the console and requests with one of the port's access keys get through, and anything else gets 401. `lock_public_ports=false` (or "locked": false on a port) creates them open to anyone who knows the URL: only when the user explicitly asks for that. One exception: a template port whose template sets it open is created open; the preview lists it as `open_by_template` and says how to lock it.
+`stop_after_minutes` or `stop_at`, and `idle_stop_minutes`, make the pod stop itself (auto-stop, as stop_pod stops it), only when the user asks for it; set_auto_stop changes it later."""
 
 # The arguments of estimate_pod and create_pod that have no annotated type below.
 _PREMIUM = "Premium option: only machines that meet the premium {} requirement, which narrows the eligible machines."
@@ -100,6 +103,23 @@ _LockNewPublicPorts = Annotated[bool, Field(description=(
     "\"locked\": false on a port's item in `ports` or `template_ports` decides for that port alone, with the same "
     "rule. A port that is exposed already keeps its lock either way."))]
 _Command = Annotated[str | None, Field(description="Overrides the start command (at most 32,000 characters).")]
+# Pod auto-stop. Which values are allowed is the server's rule; the descriptions say today's limits.
+_NewStopAfterMinutes = Annotated[int | None, Field(description=(
+    "Auto-stop: stop the pod this many minutes after it starts running, as stop_pod would (5 minutes to 7 days). "
+    "For this run only: stopping or starting the pod clears it. Not with `stop_at`."))]
+_StopAfterMinutes = Annotated[int | None, Field(description=(
+    "Time stop: stop the pod this many minutes from now, or from when it starts running if it isn't running yet (5 "
+    "minutes to 7 days). Not with `stop_at`."))]
+_StopAt = Annotated[str | None, Field(description=(
+    'Time stop at this moment: ISO 8601 with the time zone offset, e.g. "2026-12-18T01:00:00+09:00", 5 minutes to 7 '
+    "days ahead. A time without an offset is refused: ask the user for their time zone when you don't know it."))]
+_IdleStopMinutes = Annotated[int | None, Field(description=(
+    "Idle stop: stop the pod after this many minutes in which its GPU, CPU, disk and network were all unused (10 to "
+    "720; typing in a terminal doesn't count as use). Kept across runs."))]
+_KeepRunningMinutes = Annotated[int | None, Field(description=(
+    "Only when the user wants the pod to keep running past a coming auto-stop, and alone: the time stop comes this "
+    "many minutes later (1 to 720; 60 is what the console's Keep running button does) and the idle stop counts idle "
+    "time again from now. The pod has to be running."))]
 
 # SSH key login. The server also sends ready-made command and config strings for its console; this server builds the
 # command itself from the structured fields, after checking each of them, so a malformed value can't turn into extra
@@ -220,6 +240,72 @@ def _pod_kwargs(**kw: Any) -> dict[str, Any]:
     """SDK keyword arguments for estimate_pod/create_pod. None is left out so the SDK and server defaults apply.
     `region` is not among them: the server ignores it, so the tools accept it and don't send it."""
     return {k: v for k, v in kw.items() if v is not None}
+
+
+_AUTO_STOP_ARGS = ("stop_after_minutes", "stop_at", "idle_stop_minutes")
+
+
+def _check_stop_at(stop_at: str | None) -> None:
+    """A stop time has to name its time zone; one without is refused here instead of being guessed."""
+    if stop_at is None:
+        return
+    text = stop_at.strip()
+    try:
+        moment = datetime.fromisoformat(text[:-1] + "+00:00" if text[-1:] in ("Z", "z") else text)
+    except ValueError:
+        moment = None
+    if moment is None or moment.utcoffset() is None:
+        raise invalid_argument(f"`stop_at` must be an ISO 8601 time with a time zone offset, e.g. "
+                               f"2026-12-18T01:00:00+09:00; got {stop_at!r}. Ask the user for their time zone if you "
+                               "don't know it. Nothing was sent.")
+
+
+def _check_auto_stop_args(client: Any, args: dict[str, Any]) -> None:
+    """A new pod's auto-stop needs an SDK that knows it (an older one would refuse the argument); at most one time
+    stop."""
+    given = [name for name in _AUTO_STOP_ARGS if args.get(name) is not None]
+    if not given:
+        return
+    if args.get("stop_after_minutes") is not None and args.get("stop_at") is not None:
+        raise invalid_argument("Pass `stop_after_minutes` or `stop_at`, not both. Nothing was sent.")
+    _check_stop_at(args.get("stop_at"))
+    if not callable(getattr(client, "set_auto_stop", None)):
+        raise auto_stop_unavailable("unsupported")
+
+
+def _auto_stop_note(args: dict[str, Any]) -> str:
+    """Sentence for the user about the auto-stop a new pod is created with, or "" without one."""
+    parts = []
+    if args.get("stop_after_minutes") is not None:
+        parts.append(f"{args['stop_after_minutes']} minutes after it starts running")
+    if args.get("stop_at") is not None:
+        parts.append(f"at {args['stop_at']}")
+    if args.get("idle_stop_minutes") is not None:
+        parts.append(f"after {args['idle_stop_minutes']} minutes with no GPU, CPU, disk or network use")
+    return f" It stops itself (auto-stop) {', or '.join(parts)}." if parts else ""
+
+
+def _auto_stop_step(state: dict[str, Any] | None, *, kept: bool) -> str:
+    """set_auto_stop's next_step: when the pod stops itself now, in words for the agent."""
+    if state is None:
+        return ("Auto-stop is off for this pod: it keeps running, and is billed, until someone stops it."
+                + (" There was no stop to postpone." if kept else ""))
+    parts = []
+    if state.get("timer_at"):
+        parts.append(f"the time stop stops it at {state['timer_at']}")
+    elif state.get("timer_after_minutes"):
+        parts.append(f"the time stop stops it {state['timer_after_minutes']} minutes after it starts running")
+    if state.get("idle_minutes"):
+        idle = f"the idle stop stops it after {state['idle_minutes']} idle minutes"
+        if state.get("idle_stop_at"):
+            idle += f" (it is idle now: at {state['idle_stop_at']} unless it is used)"
+        parts.append(idle)
+    said = "; ".join(parts) if parts else "auto-stop is on"
+    if state.get("stopping"):
+        said = "auto-stop is stopping the pod right now"
+    return (f"{'Postponed. ' if kept else ''}Tell the user, in their time zone, that {said}. A 2-minute warning comes "
+            "first; set_auto_stop with keep_running_minutes postpones a coming stop, and timer_off / idle_off turn it "
+            "off.")
 
 
 # Breakdown line the server adds when the request creates local_volumes (hourly, included in the total).
@@ -521,7 +607,9 @@ def register(server: MCPServer) -> None:
                            harvest_destination: _HarvestDestination = None,
                            template_ports: _TemplatePorts = None,
                            model_set: _ModelSet = None, hf_token_id: _HfTokenId = None,
-                           lock_public_ports: _LockPublicPorts = True) -> dict[str, Any]:
+                           lock_public_ports: _LockPublicPorts = True,
+                           stop_after_minutes: _NewStopAfterMinutes = None, stop_at: _StopAt = None,
+                           idle_stop_minutes: _IdleStopMinutes = None) -> dict[str, Any]:
         """Estimate the hourly price of a pod before creating it; nothing is created and no credit is spent.
         Takes the same arguments as create_pod and returns the price and hardware a pod with them would get.
         `locked_ports` and `open_ports` list the ports the pod would expose over HTTPS, by the lock each would get
@@ -532,7 +620,10 @@ def register(server: MCPServer) -> None:
             if needs_input(ws):
                 return ws
             volumes = (await _storage_arguments(client, ws, {"volumes": volumes}))["volumes"]
-            est = await call(client.estimate_pod, name, template_id, workspace=ws, **_pod_kwargs(
+            auto_stop = _pod_kwargs(stop_after_minutes=stop_after_minutes, stop_at=stop_at,
+                                    idle_stop_minutes=idle_stop_minutes)
+            _check_auto_stop_args(client, auto_stop)
+            est = await call(client.estimate_pod, name, template_id, workspace=ws, **auto_stop, **_pod_kwargs(
                 gpu_model=gpu_model, gpu_count=gpu_count, gpu_vram_gb=gpu_vram_gb, rental_type=rental_type, vcpu=vcpu,
                 ram_gb=ram_gb, cpu_line=cpu_line, volumes=volumes, local_volumes=local_volumes, env=env,
                 secret_keys=secret_keys, ports=ports, template_ports=template_ports, command=command,
@@ -552,7 +643,8 @@ def register(server: MCPServer) -> None:
         shown = ("Show the price per hour, hardware and each warnings message" if warnings
                  else "Show the price per hour and hardware")
         out["next_step"] = (shown + " to the user." + _local_storage_note(est) +
-                            _model_set_note(est) + _ports.preview_note(locks, creating=True) +
+                            _model_set_note(est) + _auto_stop_note(auto_stop) +
+                            _ports.preview_note(locks, creating=True) +
                             " Create the pod only after they agree, by calling create_pod with the same arguments and "
                             "confirm=true.")
         if volumes:
@@ -580,6 +672,8 @@ def register(server: MCPServer) -> None:
                          template_ports: _TemplatePorts = None,
                          model_set: _ModelSet = None, hf_token_id: _HfTokenId = None,
                          lock_public_ports: _LockPublicPorts = True,
+                         stop_after_minutes: _NewStopAfterMinutes = None, stop_at: _StopAt = None,
+                         idle_stop_minutes: _IdleStopMinutes = None,
                          confirm: bool = False, operation_id: str | None = None) -> dict[str, Any]:
         """Create a pod. This spends the user's credit every hour while the pod runs.
         With confirm=false (default) it only returns the estimate and creates nothing; call again with confirm=true
@@ -598,11 +692,14 @@ def register(server: MCPServer) -> None:
                              max_price_per_hour=max_price_per_hour, input_assets=input_assets,
                              watched_folders=watched_folders, watched_template_folders=watched_template_folders,
                              harvest_destination=harvest_destination, model_set=model_set,
-                             hf_token_id=hf_token_id, lock_public_ports=lock_public_ports)
+                             hf_token_id=hf_token_id, lock_public_ports=lock_public_ports,
+                             stop_after_minutes=stop_after_minutes, stop_at=stop_at,
+                             idle_stop_minutes=idle_stop_minutes)
         async with meshive_client(ctx) as client:
             ws = await resolve(client, workspace)
             if needs_input(ws):
                 return ws
+            _check_auto_stop_args(client, kwargs)
             kwargs = await _storage_arguments(client, ws, kwargs, confirm=confirm)
             if not confirm:
                 est = await call(client.estimate_pod, name, template_id, workspace=ws, **kwargs)
@@ -617,7 +714,8 @@ def register(server: MCPServer) -> None:
                 return _storage_preview("create_pod", payload,
                                f"Create pod '{name}' {where['phrase']} at {money.hourly(est.price_per_hour)}/hour?"
                                + _local_storage_note(est)
-                               + _said(warnings) + _model_set_note(est) + _ports.preview_note(locks, creating=True)
+                               + _said(warnings) + _model_set_note(est) + _auto_stop_note(kwargs)
+                               + _ports.preview_note(locks, creating=True)
                                + (_SLOW_CREATE if _model_set(est) is not None or hf_token_id is not None else ""), kwargs)
             created = await call(client.create_pod, name, template_id, workspace=ws, **kwargs)
         out = to_dict(created)
@@ -661,6 +759,67 @@ def register(server: MCPServer) -> None:
         The change is asynchronous — poll pods for `stopped`.
         Use delete_pod to remove the pod entirely."""
         return await _lifecycle(ctx, "stop_pod", pod, workspace, "stop")
+
+    @meshive_tool(server, "set_auto_stop", title="Set Pod Auto-stop", annotations=MUTATE, arg_docs={
+        "pod": POD_ARG,
+        "timer_off": "true turns the time stop off.",
+        "idle_off": "true turns the idle stop off.",
+    })
+    async def set_auto_stop(ctx: Context[Any, Any], pod: str, workspace: str | None = None,
+                            stop_after_minutes: _StopAfterMinutes = None, stop_at: _StopAt = None,
+                            idle_stop_minutes: _IdleStopMinutes = None, timer_off: bool = False,
+                            idle_off: bool = False, keep_running_minutes: _KeepRunningMinutes = None,
+                            operation_id: str | None = None) -> dict[str, Any]:
+        """Make a pod stop itself later, change when, or turn that off, only when the user asks. The pod isn't restarted. Auto-stop stops the pod as stop_pod does: pod billing stops, attached storage keeps being billed, and whatever runs in it ends. With both stops on, the first to come stops it, after a 2-minute warning in the console and in the pod's open terminals.
+        Time stop, for this run only (stopping or starting the pod clears it): `stop_after_minutes` or `stop_at`. A stopped pod can't take one (auto_stop_pod_stopped).
+        Idle stop, kept across runs: `idle_stop_minutes` without GPU, CPU, disk or network use.
+        Only what you pass changes; `timer_off` and `idle_off` turn a stop off (both: auto-stop off).
+        `keep_running_minutes`, alone, postpones a coming stop like the console's Keep running button.
+        The answer's `auto_stop` is the pod's auto-stop now: `stop_at` and `stop_kind` (timer or idle) are the next stop, and it is null when auto-stop is off. The pods tool shows it too."""
+        changes = [stop_after_minutes is not None, stop_at is not None, idle_stop_minutes is not None, timer_off,
+                   idle_off]
+        if keep_running_minutes is not None and any(changes):
+            raise invalid_argument("`keep_running_minutes` goes alone: postponing a stop and changing auto-stop are "
+                                   "separate calls. Nothing was sent.")
+        if sum(changes[:2]) + timer_off > 1:
+            raise invalid_argument("Pass one of `stop_after_minutes`, `stop_at` or timer_off=true. Nothing was sent.")
+        if idle_stop_minutes is not None and idle_off:
+            raise invalid_argument("Pass `idle_stop_minutes` or idle_off=true, not both. Nothing was sent.")
+        if keep_running_minutes is None and not any(changes):
+            raise invalid_argument("Nothing to change: pass `stop_after_minutes`, `stop_at`, `idle_stop_minutes`, "
+                                   "timer_off, idle_off or `keep_running_minutes`. Nothing was sent.")
+        _check_stop_at(stop_at)
+        async with meshive_client(ctx) as client:
+            ws = await resolve(client, workspace)
+            if needs_input(ws):
+                return ws
+            pod = await resolve_pod(client, ws, pod)
+            if not callable(getattr(client, "set_auto_stop", None)):
+                raise auto_stop_unavailable("unsupported")
+            try:
+                if keep_running_minutes is not None:
+                    result = await call(client.keep_pod_running, pod, ws, minutes=keep_running_minutes)
+                else:
+                    kwargs: dict[str, Any] = {}
+                    if stop_after_minutes is not None:
+                        kwargs["stop_after_minutes"] = stop_after_minutes
+                    elif stop_at is not None:
+                        kwargs["stop_at"] = stop_at
+                    elif timer_off:
+                        kwargs["stop_after_minutes"] = None
+                    if idle_stop_minutes is not None:
+                        kwargs["idle_stop_minutes"] = idle_stop_minutes
+                    elif idle_off:
+                        kwargs["idle_stop_minutes"] = None
+                    result = await call(client.set_auto_stop, pod, ws, **kwargs)
+            except ToolError as exc:
+                mapped = auto_stop_error(exc.__cause__)
+                if mapped is None:
+                    raise
+                raise mapped from exc.__cause__
+        state = to_dict(result.auto_stop) if result.auto_stop is not None else None
+        return {"pod_name": pod, "workspace": ws, "auto_stop": state,
+                "next_step": _auto_stop_step(state, kept=keep_running_minutes is not None)}
 
     @meshive_tool(server, "start_pod", title="Start Pod", annotations=DESTRUCTIVE, arg_docs={
         "pod": POD_ARG_CONFIRM,

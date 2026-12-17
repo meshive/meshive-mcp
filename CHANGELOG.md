@@ -26,6 +26,21 @@ latest release; self-hosted images are published to Docker Hub as `meshive/meshi
 - **The old name of a renamed workspace gets an answer.** The call stops with `workspace_renamed` and says the new name.
   A name that changed by itself (a number added when the user joined a workspace with the same name, or a workspace that
   became the Personal space) still works, unless another workspace of the user has that name now.
+- **Pod auto-stop.** A pod can stop itself, the way `stop_pod` stops it (pod billing stops, attached storage stays
+  and is still billed): a time stop for one run, after some minutes or at a time, and an idle stop kept across runs,
+  after some minutes with no GPU, CPU, disk or network use. A 2-minute warning comes first.
+  - New tool `set_auto_stop` (102 tools now) sets, changes or turns off a pod's auto-stop without restarting it
+    (`stop_after_minutes`, `stop_at` with a time zone offset, `idle_stop_minutes`, `timer_off`, `idle_off`), and
+    `keep_running_minutes` postpones a coming stop like the console's Keep running button. It takes no `confirm`, like
+    `stop_pod`: it only ends billing sooner, and turning it off or postponing it leaves a running pod running.
+  - `create_pod` and `estimate_pod` take `stop_after_minutes`, `stop_at` and `idle_stop_minutes`; the preview says
+    when the pod would stop itself.
+  - `pods` shows `auto_stop` while it is on: the next stop (`stop_at`, `stop_kind`), the time stop and the idle stop,
+    and for one pod what it saw in use (`idle_signals`).
+  - When auto-stop is turned off on Meshive, or the server or SDK predates it, the answer is `auto_stop_unavailable`
+    and nothing is created or changed: an agent never goes ahead without auto-stop on its own. Values out of range
+    answer `invalid_auto_stop`, a time stop on a stopped pod `auto_stop_pod_stopped`, and a pod that auto-stop is
+    stopping right now `auto_stop_firing`.
 
 ### Changed
 

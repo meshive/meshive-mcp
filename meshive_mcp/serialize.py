@@ -305,6 +305,12 @@ def to_dict(obj: Any) -> Any:
             out["platform"] = obj.platform or webhook_platform(obj.url)
         if cls == "WebhookEndpoint":
             out["signed"] = out["platform"] == "generic"
+        # A pod's auto-stop carries only what is set (most fields are null at any time), and a pod carries the key only
+        # while auto-stop is on.
+        if cls == "AutoStop":
+            out = {k: v for k, v in out.items() if v is not None and not (k == "stopping" and v is False)}
+        if cls == "Pod" and out.get("auto_stop", False) is None:
+            del out["auto_stop"]
         return out
     if isinstance(obj, dict):
         return {str(k): to_dict(v) for k, v in obj.items() if k not in _DROP}
