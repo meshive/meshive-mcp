@@ -3,7 +3,9 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
-## Unreleased
+## v1.17.0
+
+Needs `meshive` 1.15 or later.
 
 ### Added
 
