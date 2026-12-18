@@ -831,8 +831,10 @@ def register(server: MCPServer) -> None:
     async def start_pod(ctx: Context[Any, Any], pod: str, workspace: str | None = None,
                         placement: str | None = None, confirm: bool = False, allow_data_loss: bool = False,
                         operation_id: str | None = None) -> dict[str, Any]:
-        """Start a stopped pod; hourly billing resumes. With confirm=false (default) it only returns the pod's current
-        state and hourly price and changes nothing; call again with confirm=true after the user agreed to pay again.
+        """Start a stopped pod; hourly billing resumes at today's rate for its hardware (the price table changes weekly,
+        so it can differ from the rate it had when it last ran). With confirm=false (default) it only returns the pod's
+        current state and last hourly price and changes nothing; call again with confirm=true after the user agreed to
+        pay again.
         `placement`: omit it (default) and the server picks what the console's Start button would; the result's
         `placement` says which one it used. Or choose: "same_node" starts it on its original machine now;
         "wait_same_node" waits until that machine has room and then starts it there; "any_node" moves it to another
@@ -875,8 +877,9 @@ def register(server: MCPServer) -> None:
                     # null: not known until the server picks the placement.
                     "requires_data_loss_consent": None if choice is None else loss,
                     "data_loss_warning": _said(warnings).strip()},
-                    f"Start pod '{current.user_alias or pod}' ({current.status})? Billing resumes "
-                    f"at {money.hourly(current.price_per_hour)}/hour compute plus "
+                    # The server sets the compute rate again from today's price table when the pod starts.
+                    f"Start pod '{current.user_alias or pod}' ({current.status})? Billing resumes at today's rate "
+                    f"for its hardware (it was {money.hourly(current.price_per_hour)}/hour when it last ran) plus "
                     f"{money.hourly(current.storage_rate_per_hour)}/hour storage." + where + _said(warnings) + consent),
                     warnings), pod)
             # Consent is for a known move, so it goes only with an explicit placement.
