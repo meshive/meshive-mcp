@@ -3,6 +3,18 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
+## v1.18.1
+
+Needs `meshive` 1.16 or later.
+
+### Changed
+
+- **`add_pod_asset` keeps a linked asset for a stopped pod's next start.** An asset linked from Hugging Face, CivitAI or
+  a URL is no longer refused on a stopped pod before the server is asked: the server keeps it, and the pod fetches it
+  from its source before it starts (the preview says so). If the download fails, the pod still starts and the row in
+  `pods` with `include_assets` shows why. A Meshive server that keeps linked assets only for running pods answers
+  `pod_not_running`, with a next step to start the pod or use `update_pod` `add_input_assets`.
+
 ## v1.18.0
 
 Needs `meshive` 1.16 or later.
