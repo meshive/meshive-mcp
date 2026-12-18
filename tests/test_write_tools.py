@@ -166,7 +166,8 @@ async def test_lifecycle_tools(mcp_client, fake, with_key):
 async def test_start_pod_needs_confirm_because_billing_resumes(mcp_client, fake, with_key):
     prev = _payload(await mcp_client.call_tool("start_pod", {"pod": "pod-2", "placement": "any_node"}))
     assert prev["confirmed"] is False and prev["action"] == "start_pod" and prev["pod"]["pod_name"] == "pod-2"
-    assert "Billing resumes at $0.500/hour" in prev["question"] and "confirm=true" in prev["next_step"]
+    assert "Billing resumes at today's rate" in prev["question"] and "confirm=true" in prev["next_step"]
+    assert "it was $0.500/hour when it last ran" in prev["question"]
     assert prev["pod"]["price_per_hour_display"] == "$0.500"
     assert not _calls(fake, "start_pod")
     done = _payload(await mcp_client.call_tool("start_pod", {"pod": "pod-2", "placement": "any_node", "allow_data_loss": True, "confirm": True, "operation_id": "test-operation-0001"}))
