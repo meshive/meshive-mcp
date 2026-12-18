@@ -713,6 +713,11 @@ _POD_ASSET_CODES = {
                         "start it (start_pod) and call again, or to use update_pod add_input_assets / "
                         "remove_input_assets, which changes the pod's configuration with a restart. If it is deleted "
                         "(pods shows it terminated), its files are gone with it: don't retry."),
+    # A server without scheduled linked assets refuses a linked asset for a stopped pod's next start.
+    "pod must be running": ("pod_not_running",
+                            "This Meshive server keeps a linked asset (Hugging Face, CivitAI or a URL) only for a "
+                            "running pod, so nothing was changed. Ask the user whether to start the pod (start_pod) "
+                            "and call again, or to use update_pod add_input_assets, which restarts it."),
     "pod busy": ("pod_busy", "Another operation on this pod (starting, stopping or an edit) is still running. Wait "
                              "until the pods tool shows it running or stopped."),
     "pod cannot receive assets": ("pod_cannot_receive_assets",

@@ -206,11 +206,29 @@ async def test_add_to_a_stopped_pod_is_kept_for_its_next_start(mcp_client, fake,
     assert done["mode"] == "next_start" and done["next_step"].startswith("Saved")
 
 
-async def test_add_refuses_a_linked_asset_on_a_stopped_pod_and_a_busy_pod(mcp_client, fake, with_key, pa_fake):
+async def test_add_keeps_a_linked_asset_for_a_stopped_pods_next_start(mcp_client, fake, with_key, pa_fake):
     _pod_status(fake, "stopped")
     pa_fake["asset"]["storageProvider"] = "external"
-    err = _payload(await mcp_client.call_tool("add_pod_asset", {"pod": POD, "asset": "asset_abc"}))
-    assert err["code"] == "pod_not_running" and "Start the pod first" in err["next_step"]
+    body = _payload(await mcp_client.call_tool("add_pod_asset", {"pod": POD, "asset": "asset_abc"}))
+    assert body["mode"] == "next_start" and "fetched from its source before the pod starts" in body["question"]
+    pa_fake["scheduled"] = True
+    done = _payload(await mcp_client.call_tool("add_pod_asset", {"pod": POD, "asset": "asset_abc", "confirm": True,
+                                                                "operation_id": OP}))
+    assert done["mode"] == "next_start" and _calls(fake, "add_pod_asset")
+
+
+async def test_add_reads_an_older_servers_refusal_of_a_linked_asset(mcp_client, fake, with_key, pa_fake):
+    _pod_status(fake, "stopped")
+    pa_fake["asset"]["storageProvider"] = "external"
+    fake["setup"] = lambda inst: inst.raise_on.update(
+        add_pod_asset=_api_error(ConflictError, 409, "Pod Must Be Running"))
+    err = _payload(await mcp_client.call_tool("add_pod_asset", {"pod": POD, "asset": "asset_abc", "confirm": True,
+                                                               "operation_id": OP}))
+    assert err["code"] == "pod_not_running" and "only for a running pod" in err["next_step"]
+    assert "start_pod" in err["next_step"] and "MUST reuse this operation_id" not in err["next_step"]
+
+
+async def test_add_refuses_a_busy_pod(mcp_client, fake, with_key, pa_fake):
     _pod_status(fake, "creating")
     err = _payload(await mcp_client.call_tool("add_pod_asset", {"pod": POD, "asset": "asset_abc"}))
     assert err["code"] == "pod_busy"
