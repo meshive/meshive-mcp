@@ -156,6 +156,8 @@ async def test_pod_secret_credentials_are_hidden_unless_asked(mcp_client, fake, 
     creds = {c["key"]: c for c in body["pod"]["connect_credentials"]}
     assert creds["ACCESS_PASSWORD"]["value"] is None and creds["ACCESS_PASSWORD"]["is_secret"] is True
     assert creds["USERNAME"]["value"] == "admin"                      # non-secret values stay as-is
+    # Which app asks for a value: the password is Jupyter's, not ComfyUI's; unknown for the username.
+    assert creds["ACCESS_PASSWORD"]["used_by_ports"] == [8888] and creds["USERNAME"]["used_by_ports"] is None
     assert body["pod"]["endpoints"][0]["external_url"] == "https://pod-7.meshive.ai"
     assert "note" not in body
     listed = await mcp_client.call_tool("pods", {"workspace": "0123456789abcdef", "show_secrets": True})

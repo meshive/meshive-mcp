@@ -604,6 +604,20 @@ async def test_save_template_takes_back_the_lists_templates_returns(mcp_client, 
     assert [p["port"] for p in kw["ports"]] == [8888, 7860, 9000, 6006]
 
 
+async def test_save_template_passes_the_ports_that_use_a_value(mcp_client, fake, with_key, misc):
+    misc["template"] = {**_TEMPLATE, "envs": [
+        {"key": "PASSWORD", "value": "***", "isSecret": True, "showOnConnect": True, "usedByPorts": [8888]},
+        {"key": "USER", "value": "admin", "showOnConnect": True, "usedByPorts": None},
+        {"key": "MODE", "value": "dev", "usedByPorts": []}]}
+    read = _payload(await mcp_client.call_tool("templates", {"template": 31, "workspace": WS}))["template"]
+    assert [e["used_by_ports"] for e in read["envs"]] == [[8888], None, []]
+    await mcp_client.call_tool("save_template", {"template_id": 31, "workspace": WS, "operation_id": OP,
+                                                 "env": read["envs"]})
+    _, _, kw = _calls(fake, "update_template")[-1]
+    # What the template doesn't say isn't sent, so saving the lists back changes nothing.
+    assert [e.get("used_by_ports", "left out") for e in kw["envs"]] == [[8888], "left out", []]
+
+
 async def test_save_template_never_sends_an_empty_secret_value(mcp_client, fake, with_key, misc):
     await mcp_client.call_tool("save_template", {"template_id": 31, "workspace": WS, "operation_id": OP,
                                                  "env": [{"key": "API_TOKEN", "secret": True, "value": ""}]})
