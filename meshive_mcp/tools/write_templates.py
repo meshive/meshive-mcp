@@ -24,7 +24,7 @@ _REPLACES = ("read templates(template=id) first (its items can be passed back as
              "stored one")
 # The item keys each list argument takes; anything else is refused before a call, so a misspelled flag (a secret
 # marked "is_secret") can't slip through as something else.
-_ENV_KEYS = {"key", "value", "secret", "auto_generate", "show_on_connect", "from_image"}
+_ENV_KEYS = {"key", "value", "secret", "auto_generate", "show_on_connect", "used_by_ports", "from_image"}
 _PORT_KEYS = {"port", "name", "external", "locked"}
 _MOUNT_KEYS = {"path", "name"}
 _SEMANTIC_KEYS = {"role", "path", "expect", "include", "required", "cardinality", "placement"}
@@ -64,7 +64,8 @@ async def _custom_call(client: Any, template_id: int | str, ws: str, fn: Any, *a
 
 _Env = Annotated[list[dict[str, Any]] | None, Field(description=(
     '[{"key": "HF_HOME", "value": "/data/hf"}] with optional "secret", "auto_generate", "show_on_connect" and '
-    '"from_image" (booleans; "from_image" marks a variable the image declares). A secret takes no "value": "auto_generate": true gives each pod a random one; otherwise it is '
+    '"from_image" (booleans; "from_image" marks a variable the image declares) and "used_by_ports" (for a value shown '
+    'on Connect: the ports whose app asks for it, [] for none). A secret takes no "value": "auto_generate": true gives each pod a random one; otherwise it is '
     "given at create_pod time, or the value the template stores is kept. A value saved in the workspace is used by "
     'name instead: "value": "{{secret:NAME}}" (or "{{hf_token:ID}}"; see source_credentials). ' + _REPLACES + "."))]
 _Ports = Annotated[list[dict[str, Any]] | None, Field(description=(
@@ -100,6 +101,9 @@ def _from_read_shape(items: list[dict[str, Any]] | None, arg: str) -> list[dict[
         if arg == "env" and item.get("secret") is True and item.get("value") in (None, ""):
             # A secret without a value keeps the stored one; an empty string would overwrite it with "".
             item.pop("value", None)
+        if arg == "env" and item.get("used_by_ports", ...) is None:
+            # null is "the template doesn't say": sending nothing leaves it that way.
+            item.pop("used_by_ports")
         out.append(item)
     return out
 
