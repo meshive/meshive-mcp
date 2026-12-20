@@ -13,6 +13,10 @@ Needs `meshive` 1.17 or later.
   (`used_by_ports`): on a ComfyUI pod the password is for Jupyter and VS Code, not for ComfyUI. null means the template
   doesn't say. `templates` shows the same for a template's variables, and `save_template` takes `"used_by_ports"` in an
   `env` item.
+- **Machine details and filters on `gpus` and `cpus`.** Each item's `machines` lists the machines behind it: what one
+  pod can get there, the host's `region`, the highest `cuda` its GPU driver supports, `uptime_percent` and measured
+  `download_mbps`/`upload_mbps`. Both tools take `region`, `min_uptime`, `min_download_mbps` and `min_upload_mbps`, and
+  `gpus` also `min_cuda`. The filters narrow the list only; create_pod still places the pod on any machine that fits.
 
 ## v1.18.1
 

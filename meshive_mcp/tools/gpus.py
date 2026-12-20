@@ -126,6 +126,20 @@ def _camel(snake: str) -> str:
     return head + "".join(p.title() for p in rest)
 
 
+# Shared with cpus (without min_cuda). The server applies them to each machine behind a row.
+MACHINE_FILTER_DOCS = {
+    "region": 'Only machines in these countries: two-letter codes, comma-separated, e.g. "KR,US".',
+    "min_cuda": 'Only machines whose GPU driver supports at least this CUDA version, e.g. "12.8".',
+    "min_uptime": "Only machines with at least this uptime, in percent, e.g. 99.",
+    "min_download_mbps": "Only machines with at least this measured download speed, in Mbps.",
+    "min_upload_mbps": "Only machines with at least this measured upload speed, in Mbps.",
+}
+
+
+def machine_filters(**given: Any) -> dict[str, Any]:
+    return {k: v for k, v in given.items() if v is not None}
+
+
 TASK_GPUS_NOTE = ("Pass gpu_model (and gpu_vram_gb when a model has several sizes) to estimate_task. Best-effort; "
                   "submit_task checks again.")
 
@@ -134,17 +148,29 @@ def register(server: MCPServer) -> None:
     @meshive_tool(server, "gpus", title="List GPUs", annotations=READ_ONLY, arg_docs={
         "rental_type": '"demand" (default), "spot" (cheaper, preemptible) or "task" (the GPUs a task can get).',
         "min_vram_gb": "Only GPUs with at least this much VRAM, in GB.",
+        **MACHINE_FILTER_DOCS,
     })
-    async def gpus(ctx: Context[Any, Any], rental_type: str = "demand",
-                   min_vram_gb: int | None = None) -> dict[str, Any]:
+    async def gpus(ctx: Context[Any, Any], rental_type: str = "demand", min_vram_gb: int | None = None,
+                   region: str | None = None, min_cuda: str | None = None, min_uptime: float | None = None,
+                   min_download_mbps: int | None = None, min_upload_mbps: int | None = None) -> dict[str, Any]:
         """Show which GPU types can be rented right now, with per-GPU hourly prices in USD.
         GPU prices are public. Sign in or supply an API key for live availability and max GPUs per pod.
         Use `rental_type` "spot" for the cheaper preemptible tier and `min_vram_gb` to filter by VRAM.
+        Signed in, each item's `machines` lists the machines behind it: what one pod can get there (`max_ram` in MiB),
+        the host's `region`, the highest `cuda` its GPU driver supports, `uptime_percent` and measured
+        `download_mbps`/`upload_mbps` (null = not known; a filter leaves those machines out). Filter on them with
+        `region`, `min_cuda`, `min_uptime`, `min_download_mbps` and `min_upload_mbps`. The filters narrow the list
+        only: create_pod still puts the pod on any machine of that GPU type that fits.
         `rental_type` "task" lists the GPUs a task can get now (tasks use another pool than pods and require sign-in or an API key):
         `price_per_gpu_hour`, `max_gpus_per_task` and the vCPUs and RAM a task gets per GPU."""
         rental_type = rental_mode(rental_type)
         if rental_type not in GPU_RENTAL_TYPES:
             raise invalid_argument("rental_type must be 'demand', 'spot' or 'task'.", allowed=list(GPU_RENTAL_TYPES))
+        machine = machine_filters(region=region, min_cuda=min_cuda, min_uptime=min_uptime,
+                                  min_download_mbps=min_download_mbps, min_upload_mbps=min_upload_mbps)
+        if machine and rental_type == "task":
+            raise invalid_argument("The machine filters are for pod GPUs (demand or spot), not for tasks.",
+                                   given=sorted(machine))
         if rental_type == "task":
             if not api_key(ctx):
                 raise tool_error("no_api_key", "Sign in or supply a Meshive API key to see the GPUs available for tasks.",
@@ -155,9 +181,12 @@ def register(server: MCPServer) -> None:
             return {"items": rows, "total": len(rows), "authenticated": True, "rental_type": "task",
                     "note": TASK_GPUS_NOTE}
         if not api_key(ctx):
+            if machine:
+                raise tool_error("no_api_key", "Sign in or supply a Meshive API key to filter GPUs by machine.",
+                                 NEXT_STEP_NO_KEY)
             return await _public_catalog(rental_type, min_vram_gb)
         async with meshive_client(ctx) as client:
-            items = await call(client.list_gpus, rental_type=rental_type, min_vram=min_vram_gb)
+            items = await call(client.list_gpus, rental_type=rental_type, min_vram=min_vram_gb, **machine)
         rows = []
         for g in items:
             row = to_dict(g)

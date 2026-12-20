@@ -479,17 +479,21 @@ class FakeMeshive:
         self._rec("get_transaction", transaction_id, workspace)
         return Transaction.from_dict({**FAILED_TX, "transactionId": transaction_id, **self.tx_fields})
 
-    async def list_cpus(self, *, rental_type="demand"):
-        self._rec("list_cpus", rental_type=rental_type)
+    async def list_cpus(self, *, rental_type="demand", **machine_filters):
+        self._rec("list_cpus", rental_type=rental_type, **machine_filters)
         return [CpuLine.from_dict({"rentalType": rental_type, "cpuModel": "amd-epyc-4-ddr5", "cpuVendor": "amd",
                                    "cpuProductLine": "epyc", "cpuGeneration": 4, "ddrType": 5, "cpuPricePerCore": "0.0125",
                                    "ramPricePerGb": "0.0025",
                                    "combinations": [{"maxCpu": 64, "maxRam": 262144, "maxStorage": 1024000}]})]
 
-    async def list_gpus(self, *, rental_type="demand", min_vram=None):
-        self._rec("list_gpus", rental_type=rental_type, min_vram=min_vram)
+    async def list_gpus(self, *, rental_type="demand", min_vram=None, **machine_filters):
+        self._rec("list_gpus", rental_type=rental_type, min_vram=min_vram, **machine_filters)
         return [GpuAvailability.from_dict({"gpuModel": "RTX 5090", "vram": 32, "rentalType": rental_type,
-                                           "gpuPrice": "0.6", "combinations": [{"maxGpu": 2}, {"maxGpu": 1}]})]
+                                           "gpuPrice": "0.6", "combinations": [
+                                               {"maxGpu": 2, "maxCpu": 16, "maxRam": 65536, "region": "KR",
+                                                "cuda": "13.5", "uptimePercent": 99.23, "downloadMbps": 4616,
+                                                "uploadMbps": 4637},
+                                               {"maxGpu": 1}]})]
 
     # --- Write surface ---
     ESTIMATE = {"pricePerHourUsd": "0.068423", "breakdown": {"gpu": "0.068423"},
