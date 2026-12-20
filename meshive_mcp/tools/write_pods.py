@@ -58,6 +58,9 @@ _TemplateId = Annotated[int | str | str, Field(description="Template name or id,
 _GpuModel = Annotated[str | None, Field(description="GPU model from the gpus tool. Omit it for a CPU pod.")]
 _CpuLine = Annotated[str | None, Field(description=(
     "CPU pods only: a `cpu_line` value from the cpus tool. Default: the cheapest line that fits."))]
+_MinCuda = Annotated[str | None, Field(description=(
+    'GPU pods only: the lowest CUDA version the machine\'s GPU driver must support, e.g. "12.8" — the pod is placed '
+    "only on such machines (the gpus tool's `machines[].cuda`). Edits keep it."))]
 _Vcpu = Annotated[int | None, Field(description="vCPUs for the whole pod, one of the sizes the console offers.")]
 _RamGb = Annotated[int | None, Field(description="RAM for the whole pod in GiB, one of the sizes the console offers.")]
 _Volumes = Annotated[list[dict[str, str]] | None, Field(description=(
@@ -596,7 +599,8 @@ def register(server: MCPServer) -> None:
     async def estimate_pod(ctx: Context[Any, Any], name: str, template_id: _TemplateId, workspace: _Workspace = None,
                            gpu_model: _GpuModel = None, gpu_count: int = 1, gpu_vram_gb: int | None = None,
                            rental_type: str = "demand", vcpu: _Vcpu = None, ram_gb: _RamGb = None,
-                           cpu_line: _CpuLine = None, volumes: _Volumes = None,
+                           cpu_line: _CpuLine = None, min_cuda: _MinCuda = None,
+                           volumes: _Volumes = None,
                            local_volumes: _LocalVolumes = None,
                            env: _Env = None, secret_keys: _SecretKeys = None,
                            ports: _Ports = None, command: _Command = None,
@@ -625,7 +629,7 @@ def register(server: MCPServer) -> None:
             _check_auto_stop_args(client, auto_stop)
             est = await call(client.estimate_pod, name, template_id, workspace=ws, **auto_stop, **_pod_kwargs(
                 gpu_model=gpu_model, gpu_count=gpu_count, gpu_vram_gb=gpu_vram_gb, rental_type=rental_type, vcpu=vcpu,
-                ram_gb=ram_gb, cpu_line=cpu_line, volumes=volumes, local_volumes=local_volumes, env=env,
+                ram_gb=ram_gb, cpu_line=cpu_line, min_cuda=min_cuda, volumes=volumes, local_volumes=local_volumes, env=env,
                 secret_keys=secret_keys, ports=ports, template_ports=template_ports, command=command,
                 internet_premium=internet_premium,
                 uptime_premium=uptime_premium, cpu_premium=cpu_premium, max_price_per_hour=max_price_per_hour,
@@ -660,7 +664,8 @@ def register(server: MCPServer) -> None:
     async def create_pod(ctx: Context[Any, Any], name: str, template_id: _TemplateId, workspace: _Workspace = None,
                          gpu_model: _GpuModel = None, gpu_count: int = 1, gpu_vram_gb: int | None = None,
                          rental_type: str = "demand", vcpu: _Vcpu = None, ram_gb: _RamGb = None,
-                         cpu_line: _CpuLine = None, volumes: _Volumes = None,
+                         cpu_line: _CpuLine = None, min_cuda: _MinCuda = None,
+                         volumes: _Volumes = None,
                          local_volumes: _LocalVolumes = None,
                          env: _Env = None, secret_keys: _SecretKeys = None,
                          ports: _Ports = None, command: _Command = None,
@@ -685,7 +690,8 @@ def register(server: MCPServer) -> None:
         sets them so: ask the user whether to lock them ("locked": true on their `template_ports` items).
         """
         kwargs = _pod_kwargs(gpu_model=gpu_model, gpu_count=gpu_count, gpu_vram_gb=gpu_vram_gb, rental_type=rental_type,
-                             vcpu=vcpu, ram_gb=ram_gb, cpu_line=cpu_line, volumes=volumes, local_volumes=local_volumes,
+                             vcpu=vcpu, ram_gb=ram_gb, cpu_line=cpu_line, min_cuda=min_cuda, volumes=volumes,
+                             local_volumes=local_volumes,
                              env=env, secret_keys=secret_keys, ports=ports, template_ports=template_ports,
                              command=command,
                              internet_premium=internet_premium, uptime_premium=uptime_premium, cpu_premium=cpu_premium,

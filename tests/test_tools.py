@@ -646,7 +646,7 @@ async def test_gpus_shows_and_filters_machines(mcp_client, fake, with_key):
     bad = await mcp_client.call_tool("gpus", {"rental_type": "task", "region": "KR"})
     assert bad.is_error and _payload(bad)["code"] == "invalid_argument"
     desc = {t.name: t.description for t in (await mcp_client.list_tools()).tools}["gpus"]
-    assert "`machines`" in desc and "narrow the list" in desc and "create_pod still puts" in desc
+    assert "`machines`" in desc and "narrow the list" in desc and "pass `min_cuda` to create_pod" in desc
 
     await mcp_client.call_tool("cpus", {"region": "KR", "min_upload_mbps": 1000})
     assert ("list_cpus", (), {"rental_type": "demand", "region": "KR", "min_upload_mbps": 1000}) in fake["last"].calls

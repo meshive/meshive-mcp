@@ -160,7 +160,7 @@ def register(server: MCPServer) -> None:
         the host's `region`, the highest `cuda` its GPU driver supports, `uptime_percent` and measured
         `download_mbps`/`upload_mbps` (null = not known; a filter leaves those machines out). Filter on them with
         `region`, `min_cuda`, `min_uptime`, `min_download_mbps` and `min_upload_mbps`. The filters narrow the list
-        only: create_pod still puts the pod on any machine of that GPU type that fits.
+        only; pass `min_cuda` to create_pod to place the pod by CUDA.
         `rental_type` "task" lists the GPUs a task can get now (tasks use another pool than pods and require sign-in or an API key):
         `price_per_gpu_hour`, `max_gpus_per_task` and the vCPUs and RAM a task gets per GPU."""
         rental_type = rental_mode(rental_type)
