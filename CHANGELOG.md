@@ -16,7 +16,9 @@ Needs `meshive` 1.17 or later.
 - **Machine details and filters on `gpus` and `cpus`.** Each item's `machines` lists the machines behind it: what one
   pod can get there, the host's `region`, the highest `cuda` its GPU driver supports, `uptime_percent` and measured
   `download_mbps`/`upload_mbps`. Both tools take `region`, `min_uptime`, `min_download_mbps` and `min_upload_mbps`, and
-  `gpus` also `min_cuda`. The filters narrow the list only; create_pod still places the pod on any machine that fits.
+  `gpus` also `min_cuda`. The filters narrow the list only.
+- **`create_pod` and `estimate_pod` take `min_cuda`** ("12.8"): the GPU pod is placed only on machines whose GPU
+  driver supports that CUDA version or later, and an edit keeps it.
 
 ### Changed
 
