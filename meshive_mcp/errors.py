@@ -8,6 +8,7 @@ the model retries immediately and makes things worse.
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 import httpx
@@ -1005,6 +1006,18 @@ def _node_updating_wait(exc: MeshiveAPIError) -> int | None:
     return max(1, min(wait, 60))
 
 
+def _rate_limit_wait(exc: RateLimitError) -> int:
+    """Seconds the server says to wait: its Retry-After header, else `retry_after` in the error body, else 30. Rounded
+    up, so that waiting exactly that long is enough."""
+    wait = exc.retry_after
+    if not wait:
+        detail = exc.raw.get("detail") if isinstance(exc.raw, dict) else None
+        body = detail.get("retry_after", detail.get("retryAfter")) if isinstance(detail, dict) else None
+        if isinstance(body, (int, float)) and not isinstance(body, bool) and body > 0:
+            wait = body
+    return max(1, math.ceil(wait)) if wait else 30
+
+
 def translate(exc: BaseException) -> ToolError:
     """SDK/network exceptions → ToolError. A ToolError passes through unchanged."""
     if isinstance(exc, ToolError):
@@ -1048,8 +1061,14 @@ def translate(exc: BaseException) -> ToolError:
     if isinstance(exc, RateLimitError) and (exc.title or "").strip().lower() == _EXPORT_LIMIT_TITLE:
         # A daily allowance, not a burst limit: waiting seconds doesn't help.
         return tool_error("export_limit_reached", exc.message or "Daily export limit reached.", NEXT_STEP_EXPORT_LIMIT)
+    if isinstance(exc, RateLimitError) and (exc.title or "").strip().lower() == "too many commands":
+        # run_command: the account's limit on commands running at once. It ends when one of them finishes, not after
+        # a set time, so the server sends no wait.
+        return tool_error("too_many_commands", exc.message or "Too many commands are running for this account.",
+                          "Wait for a running command to finish (check background runs with command_status), then "
+                          "send one command at a time. Start long work with background=true.")
     if isinstance(exc, RateLimitError):
-        wait = int(exc.retry_after) if exc.retry_after else 30
+        wait = _rate_limit_wait(exc)
         return tool_error("rate_limited", exc.message or "Rate limit exceeded.",
                           f"Do not retry immediately. Wait at least {wait}s before calling any Meshive tool again.",
                           retry_after=wait)

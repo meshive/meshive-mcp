@@ -3,7 +3,7 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
-## v1.19.0
+## Unreleased
 
 Needs `meshive` 1.17 or later.
 
@@ -22,9 +22,14 @@ Needs `meshive` 1.17 or later.
 
 ### Changed
 
-- **`maintenance_window` says cancelling emails the affected workspaces.** The preview, the tool description and the
-  next step after `"cancel"` say that the workspaces with pods or storage on the machine are emailed that the window is
-  cancelled (not when its end time has already passed). Before, they said no cancellation email was sent.
+- **`run_command` says how to bring files into a pod.** Its description and two of its errors point to the right way
+  by where the file is, instead of a file's contents sent in pieces through many calls: small text in one command;
+  files on the user's computer with `meshive cp` (the CLI, over the user's SSH key) from the agent's own terminal, or
+  with `upload_asset` and then `curl` of the download link inside the pod. A command over the length limit is now
+  `command_too_long`, and a rate-limited `run_command` adds the same advice to its wait.
+- **The wait on `rate_limited` is the server's.** It comes from `Retry-After`, or from the error body when that header
+  is missing, rounded up. The account's limit on commands running at once is its own code, `too_many_commands`: it
+  ends when a command finishes, so it says to wait for one instead of a number of seconds.
 
 ## v1.18.1
 
