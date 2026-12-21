@@ -9,10 +9,6 @@ Needs `meshive` 1.17 or later.
 
 ### Added
 
-- **Which app asks for which sign-in value.** `pods` says in `connect_credentials` which ports' apps ask for a value
-  (`used_by_ports`): on a ComfyUI pod the password is for Jupyter and VS Code, not for ComfyUI. null means the template
-  doesn't say. `templates` shows the same for a template's variables, and `save_template` takes `"used_by_ports"` in an
-  `env` item.
 - **Machine details and filters on `gpus` and `cpus`.** Each item's `machines` lists the machines behind it: what one
   pod can get there, the host's `region`, the highest `cuda` its GPU driver supports, `uptime_percent` and measured
   `download_mbps`/`upload_mbps`. Both tools take `region`, `min_uptime`, `min_download_mbps` and `min_upload_mbps`, and
@@ -35,6 +31,23 @@ Needs `meshive` 1.17 or later.
 - **The wait on `rate_limited` is the server's.** It comes from `Retry-After`, or from the error body when that header
   is missing, rounded up. The account's limit on commands running at once is its own code, `too_many_commands`: it
   ends when a command finishes, so it says to wait for one instead of a number of seconds.
+
+## v1.19.0
+
+Needs `meshive` 1.17 or later.
+
+### Added
+
+- **Which app asks for which sign-in value.** `pods` says in `connect_credentials` which ports' apps ask for a value
+  (`used_by_ports`): on a ComfyUI pod the password is for Jupyter and VS Code, not for ComfyUI. null means the template
+  doesn't say. `templates` shows the same for a template's variables, and `save_template` takes `"used_by_ports"` in an
+  `env` item.
+
+### Changed
+
+- **`maintenance_window` says cancelling emails the affected workspaces.** The preview, the tool description and the
+  next step after `"cancel"` say that the workspaces with pods or storage on the machine are emailed that the window is
+  cancelled (not when its end time has already passed). Before, they said no cancellation email was sent.
 
 ## v1.18.1
 
