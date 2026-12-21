@@ -221,8 +221,9 @@ def _window_question(action: str, machine: Any, window: Any, given: dict[str, An
     head = (f"'{window.reason or 'Untitled window'}' on '{name}' "
             f"({_when(window.start_time)} to {_when(window.end_time)})")
     if action == "cancel":
-        question = (f"Cancel the maintenance window {head}? It is removed for good and won't appear in the history. "
-                    "Clients who were notified don't get a cancellation email.")
+        question = (f"Cancel the maintenance window {head}? It is removed for good and won't appear in the history.")
+        if window.status != "expired":
+            question += " Affected workspaces are emailed that it's cancelled."
         if window.status == "overdue":
             question += (f" {_STARTS_BY_ITSELF} Once it has started it can't be cancelled, only ended (which leaves "
                          "the machine unlisted).")
@@ -475,11 +476,11 @@ def register(server: MCPServer) -> None:
         `action` "edit" changes a window that hasn't started: pass only what changes among `reason`, `description`,
         `start` and `end`. New times email the affected workspaces again, and a
         regular window still needs 48 hours' notice unless it only moves later.
-        "cancel" removes a window that hasn't started, for good; the workspaces that were notified get no cancellation
-        email. "extend" makes a window in progress longer by `hours` (more than 0) and needs a `reason`, which the
-        affected workspaces are emailed. "end" closes a window in progress now: pods and volumes on the machine are
-        billed again from then on, and the machine comes back online but unlisted until it is listed again
-        (set_machine_listing).
+        "cancel" removes a window that hasn't started, for good, and emails the affected workspaces that it's
+        cancelled (not when its end time has already passed). "extend" makes a window in progress longer by `hours`
+        (more than 0) and needs a `reason`, which the affected workspaces are emailed. "end" closes a window in
+        progress now: pods and volumes on the machine are billed again from then on, and the machine comes back online
+        but unlisted until it is listed again (set_machine_listing).
         There is no action to start a window: it starts by itself within about a minute of its start time.
         With confirm=false (default) it only shows the window and what the action does, and changes nothing; call again
         with confirm=true after the user agreed."""
@@ -528,7 +529,8 @@ def register(server: MCPServer) -> None:
         window = result.window
         out["next_step"] = {
             "edit": "Saved. If its times changed, the affected workspaces are emailed the new times.",
-            "cancel": "The window was removed. The workspaces that were notified get no cancellation email.",
+            "cancel": ("The window was removed. Unless its end time had already passed, the affected workspaces are "
+                       "emailed that it's cancelled."),
             "extend": (f"The window now ends at {_when(window.end_time if window else None)}, and the affected "
                        "workspaces are emailed."),
             "end": ("Maintenance ended: pods and volumes on the machine are billed again. The machine is back online "
