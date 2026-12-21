@@ -70,7 +70,7 @@ It prints the asset ids on stdout, one per line, the parts in order and the mani
 
 ### The key
 
-Ask the user to create an API key in the console (**Credentials › SDK & CLI keys**), **Read & write**, expiring after 1 day. It must reach the source only through an environment variable: never in chat, in a file, or as a command argument.
+Ask the user to create an API key in the console (**Credentials › API keys**), **Read & write**, expiring after 1 day. It must reach the source only through an environment variable: never in chat, in a file, or as a command argument.
 
 With a shell, the key has to be in the environment your commands run in. Check it with `[ -n "$MESHIVE_MIGRATE_KEY" ] && echo set`, never by printing it. If it isn't set, give the user one way: end this session, run `read -rs MESHIVE_MIGRATE_KEY && export MESHIVE_MIGRATE_KEY` in their own terminal (it waits, silently, for the key and Enter; show it on one line in a code block, since a line break in the copy breaks it), and start you again from that terminal in this conversation (Claude Code: `claude --continue`). Don't suggest a `!` command for it: that shell ends with the command, so the variable is gone, and the line lands in the transcript. Don't hand the user an SSH command to run the script either: in the foreground a dropped connection stops the upload.
 

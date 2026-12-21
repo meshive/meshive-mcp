@@ -31,6 +31,9 @@ Needs `meshive` 1.16 or later.
   from its source before it starts (the preview says so). If the download fails, the pod still starts and the row in
   `pods` with `include_assets` shows why. A Meshive server that keeps linked assets only for running pods answers
   `pod_not_running`, with a next step to start the pod or use `update_pod` `add_input_assets`.
+- **Key messages point to the console's API keys tab.** The `invalid_api_key` next step, the README and the
+  `meshive-migrate` guide name **Credentials > API keys**, the new name of the SDK & CLI keys tab. The same key works
+  for the SDK, the CLI and the REST API.
 
 ## v1.18.0
 
