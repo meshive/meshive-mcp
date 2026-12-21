@@ -291,3 +291,34 @@ async def test_with_the_sdk_client_the_password_is_issued_before_the_key_login_r
     assert body["password"] == "pw-9" and body["key_login"]["command"] == f"ssh -p 2222 {HANDLE}@{HOST}"
     # The status read comes first; then one POST for the password and one GET for key login.
     assert [m for m, _ in seen] == ["GET", "POST", "GET"] and "SERVER-" not in result.content[0].text
+
+
+# --- The pod's SSH server host keys -----------------------------------------------------------------------------------
+# Real public keys made with ssh-keygen (the gateway has one ed25519 and one 4096-bit RSA key; one is enough here).
+HOST_ED25519 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINwFJZ5S4rTuBxHo4yPKRtf0M/dAKUU/60EnV+C6umZO"
+HOST_ED25519_B = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHpyzoyxJIuaKGX4qBvd1mBUpCWvPsK289oK8kDYLNuE"
+
+
+async def test_host_keys_become_known_hosts_lines(mcp_client, fake, with_key):
+    _with_connection(fake, _connection(hostKeys=[HOST_ED25519, HOST_ED25519_B, HOST_ED25519]))
+    login = _payload(await mcp_client.call_tool("ssh_access", {"pod": "pod-1"}))["key_login"]
+    assert login["host_keys"] == [HOST_ED25519, HOST_ED25519_B]
+    assert login["known_hosts"] == [f"[{HOST}]:2222 {HOST_ED25519}", f"[{HOST}]:2222 {HOST_ED25519_B}"]
+    assert "StrictHostKeyChecking=yes" in login["next_step"] and "meshive cp" in login["next_step"]
+    assert login["command"] == f"ssh -p 2222 {HANDLE}@{HOST}"
+
+
+@pytest.mark.parametrize("host_keys", [
+    pytest.param(None, id="older-server"),
+    pytest.param([], id="none"),
+    pytest.param([HOST_ED25519 + " root@gateway"], id="comment"),
+    pytest.param([HOST_ED25519 + "\nProxyCommand sh"], id="newline"),
+    pytest.param(["ssh-rsa " + HOST_ED25519.split()[1]], id="blob-of-another-type"),
+    pytest.param("ssh-ed25519 AAAA", id="not-a-list"),
+])
+async def test_missing_or_odd_host_keys_give_no_known_hosts(mcp_client, fake, with_key, host_keys):
+    body = _connection() if host_keys is None else _connection(hostKeys=host_keys)
+    _with_connection(fake, body)
+    login = _payload(await mcp_client.call_tool("ssh_access", {"pod": "pod-1"}))["key_login"]
+    assert login["command"] and login["host_keys"] is None and login["known_hosts"] is None
+    assert "StrictHostKeyChecking" not in login["next_step"]
