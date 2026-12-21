@@ -19,6 +19,11 @@ Needs `meshive` 1.17 or later.
   `gpus` also `min_cuda`. The filters narrow the list only.
 - **`create_pod` and `estimate_pod` take `min_cuda`** ("12.8"): the GPU pod is placed only on machines whose GPU
   driver supports that CUDA version or later, and an edit keeps it.
+- **`ssh_access` reports the pod's SSH host keys.** `key_login.host_keys` lists them and `key_login.known_hosts` has
+  them as known_hosts lines (`[host]:port <type> <base64>`); both are null when the server doesn't report them. With
+  those lines in a known_hosts file passed as `-o UserKnownHostsFile=<file> -o StrictHostKeyChecking=yes`, ssh, scp
+  and sftp check the host without the "authenticity of host can't be established" question, which an agent without a
+  terminal can't answer.
 
 ### Changed
 
