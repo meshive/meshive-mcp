@@ -31,7 +31,7 @@ For credentials and one-time keys, open the confirmation link and receive the va
 ### Connect with a manual key
 
 **1. Get an API key.** In the [console](https://console.meshive.ai), open
-**Credentials → SDK & CLI keys**. A **Read only** key lets the agent look around; pick **Read & write** if it should also
+**Credentials → API keys**. A **Read only** key lets the agent look around; pick **Read & write** if it should also
 create, change or delete things.
 
 **2. Add the server to your agent.** For Claude Code:
@@ -186,7 +186,7 @@ common ones:
 | The agent reports | What to do |
 | --- | --- |
 | `no_api_key` | The `Authorization` header isn't reaching the server. Check the header in your agent's MCP settings and restart the agent. |
-| `invalid_api_key` | The key is wrong, revoked or expired. Create a new one under **Credentials → SDK & CLI keys** and replace it (in Claude Code, `claude mcp remove meshive`, then `add` again). |
+| `invalid_api_key` | The key is wrong, revoked or expired. Create a new one under **Credentials → API keys** and replace it (in Claude Code, `claude mcp remove meshive`, then `add` again). |
 | `write_scope_required` | The key is **Read only**. Use a **Read & write** key to create, change or delete. |
 | `unknown_workspace` | The workspace ID or name doesn't match one of yours. The agent can list them with `workspaces`. |
 | `workspace_not_empty` | A key can only delete an empty workspace. The agent tells you what is left. Clear it, or delete the workspace yourself in the console, which removes what's in it for good. |
