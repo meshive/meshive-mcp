@@ -248,7 +248,7 @@ async def test_schedule_maintenance_conflicts_have_their_codes(mcp_client, fake,
 # --- maintenance_window ----------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("mid,action,extra,says", [
-    (7, "cancel", {}, ["removed for good", "don't get a cancellation email"]),
+    (7, "cancel", {}, ["removed for good", "emailed that it's cancelled"]),
     (7, "edit", {"start": "2026-11-12T09:00:00Z", "reason": "DIMMs"},
      ["reason 'RAM swap' to 'DIMMs'", "to 2026-11-12 09:00 UTC", "emailed the new times", "48 hours"]),
     (9, "cancel", {}, ["Cancel the maintenance window 'Fan'", "starts by itself within about a minute",

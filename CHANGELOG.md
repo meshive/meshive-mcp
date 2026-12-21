@@ -3,6 +3,23 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
+## v1.19.0
+
+Needs `meshive` 1.17 or later.
+
+### Added
+
+- **Which app asks for which sign-in value.** `pods` says in `connect_credentials` which ports' apps ask for a value
+  (`used_by_ports`): on a ComfyUI pod the password is for Jupyter and VS Code, not for ComfyUI. null means the template
+  doesn't say. `templates` shows the same for a template's variables, and `save_template` takes `"used_by_ports"` in an
+  `env` item.
+
+### Changed
+
+- **`maintenance_window` says cancelling emails the affected workspaces.** The preview, the tool description and the
+  next step after `"cancel"` say that the workspaces with pods or storage on the machine are emailed that the window is
+  cancelled (not when its end time has already passed). Before, they said no cancellation email was sent.
+
 ## v1.18.1
 
 Needs `meshive` 1.16 or later.
