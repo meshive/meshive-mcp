@@ -194,3 +194,18 @@ async def test_run_command_description_says_how_files_go_in(mcp_client):
     desc = {t.name: t for t in (await mcp_client.list_tools()).tools}["run_command"].description
     assert "never split a file into many run_command calls" in desc and "32,000 characters" in desc
     assert "meshive cp <file> <workspace>/<pod>:<path>" in desc and "upload_asset" in desc and "curl" in desc
+
+
+async def test_an_empty_command_is_not_reported_as_too_long(mcp_client, fake, with_key, monkeypatch):
+    from meshive.exceptions import MeshiveAPIError
+
+    message = "command: String should have at least 1 character"
+
+    async def run_command(self, pod, ws, command, *, timeout=20, background=False):
+        raise MeshiveAPIError(422, message, title="Invalid Request",
+                              raw={"detail": {"title": "Invalid Request", "message": message}})
+    fake["setup"] = lambda inst: monkeypatch.setattr(type(inst), "run_command", run_command)
+    result = await mcp_client.call_tool("run_command", {"pod": "pod-1", "command": "echo x"})
+    body = _payload(result)
+    assert result.is_error and body["code"] != "command_too_long"
+    assert "meshive cp" not in body.get("next_step", "")
