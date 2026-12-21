@@ -40,7 +40,8 @@ def _with_files_step(exc: ToolError) -> ToolError:
     command_too_long, and a rate limit keeps its wait and adds FILES_STEP. Anything else is returned as it is."""
     cause = exc.__cause__
     if (isinstance(cause, MeshiveAPIError) and cause.status_code == 422
-            and (cause.message or "").lower().startswith("command:")):
+            and (cause.message or "").lower().startswith("command:")
+            and "at most" in (cause.message or "").lower()):
         return tool_error("command_too_long", cause.message, "Nothing was run. " + FILES_STEP)
     try:
         body = json.loads(str(exc))
