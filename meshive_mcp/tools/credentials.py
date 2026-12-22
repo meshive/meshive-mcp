@@ -209,7 +209,7 @@ async def _bucket_preview(client: Any, credential_id: int, ws: str) -> tuple[dic
                 "deleted. Jobs already uploading finish.")
     if check.is_workspace_default:
         storage = await call(client.get_asset_storage, ws)
-        price = money.usd(storage.price_per_gb_month)
+        price = money.per_gib(storage.price_per_gb_month)
         payload.update({"price_per_gb_month": storage.price_per_gb_month, "price_per_gb_month_display": price})
         question += f" Task outputs go back to Meshive storage, billed at {price}/GiB-month."
     if check.asset_count:

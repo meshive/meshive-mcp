@@ -68,6 +68,8 @@ _DROP_BY_CLASS.update({"InferenceKeyCreated": {"inference_key"}, "InferenceReque
 # Prices per million tokens (the shared catalog): 4 decimals, see money.per_million.
 _PER_MILLION_FIELDS_BY_CLASS: dict[str, set[str]] = {
     "SharedModel": {"price_per_1m_input_tokens", "price_per_1m_output_tokens"}}
+# Storage prices per GiB per month have the same name in every dataclass: 2 to 4 decimals, see money.per_gib.
+_PER_GIB_FIELDS = {"price_per_gb_month", "storage_per_gb_month"}
 # A write result's `replayed` is sent only when true: the server answered with its stored answer to an earlier request
 # with the same operation_id, and the tool's next_step says so. In the activity log it is part of every row.
 _KEEP_REPLAYED_FALSE = {"ActivityEvent"}
@@ -93,7 +95,6 @@ _USD_FIELDS: dict[str, set[str]] = {
     # The console's host screen shows earnings /hr with 2 decimals too.
     "Machine": {"earning_hourly", "earning_daily", "pending_payout"},
     "MachineDetail": {"earning_hourly", "earning_daily", "pending_payout"},
-    "MachinePrice": {"storage_per_gb_month"},
     "Serving": {"shared_earned_this_month"},
     "WorkspaceDetail": {"weekly_avg_daily_cost"},
     "DailyCost": {"pod", "storage", "serverless", "task", "asset"},
@@ -103,8 +104,7 @@ _USD_FIELDS: dict[str, set[str]] = {
     "Payout": {"amount"},
     "PayoutAccount": {"pending_amount", "minimum_payout"},
     "Task": {"cost_so_far", "total_cost", "refunded_amount"},
-    "AssetStorage": {"price_per_gb_month", "estimated_monthly_cost"},
-    "StorageEstimate": {"price_per_gb_month"},
+    "AssetStorage": {"estimated_monthly_cost"},
     "TaskEstimate": {"max_cost"},
     # A workspace's Billing page (its `price_per_hour` is hourly by name), what sharing a serving's idle capacity
     # earned, and what referrals earned.
@@ -262,6 +262,9 @@ def to_dict(obj: Any) -> Any:
             elif f.name in usd_fields:
                 out[f.name] = normalize_number(value) if isinstance(value, str) else to_dict(value)
                 out[f"{f.name}_display"] = money.usd(value)
+            elif f.name in _PER_GIB_FIELDS:
+                out[f.name] = normalize_number(value) if isinstance(value, str) else to_dict(value)
+                out[f"{f.name}_display"] = money.per_gib(value)
             elif f.name in per_million_fields:
                 out[f.name] = normalize_number(value) if isinstance(value, str) else to_dict(value)
                 out[f"{f.name}_display"] = money.per_million(value)

@@ -1182,7 +1182,7 @@ async def test_money_fields_carry_a_console_matching_display_string(mcp_client, 
         "create_storage", {"name": "s", "size_gb": 10, "workspace": WS}))["estimate"]
     # 0.000097/h — with 2 decimals it would be "$0.00" and read as "free". The console shows "$0.000".
     assert storage_est["price_per_hour_display"] == "$0.000"
-    assert storage_est["price_per_gb_month_display"] == "$0.07"      # the GiB·month unit price is a total-type amount → 2 decimals
+    assert storage_est["price_per_gb_month_display"] == "$0.07"      # the GiB·month unit price: 2 to 4 decimals
 
     est = _payload(await mcp_client.call_tool("estimate_pod", {"name": "p", "template_id": 1, "workspace": WS}))
     assert est["price_per_hour_display"] == "$0.068"
