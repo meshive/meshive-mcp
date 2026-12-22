@@ -28,6 +28,8 @@ Needs `meshive` 1.17 or later.
   files on the user's computer with `meshive cp` (the CLI, over the user's SSH key) from the agent's own terminal, or
   with `upload_asset` and then `curl` of the download link inside the pod. A command over the length limit is now
   `command_too_long`, and a rate-limited `run_command` adds the same advice to its wait.
+- **Storage prices per GiB-month show the full price.** `price_per_gb_month_display` and `storage_per_gb_month_display`,
+  and the previews that name the price, use up to 4 decimals like the console: $0.015 was shown as "$0.02".
 - **The wait on `rate_limited` is the server's.** It comes from `Retry-After`, or from the error body when that header
   is missing, rounded up. The account's limit on commands running at once is its own code, `too_many_commands`: it
   ends when a command finishes, so it says to wait for one instead of a number of seconds.
