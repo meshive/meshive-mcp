@@ -37,8 +37,8 @@ Needs `meshive` 1.18 or later.
   it starts, so the `confirm=false` preview says billing resumes at today's rate and shows the last rate for reference.
 - **Storage that a pod uses.** The error when it can't be deleted no longer suggests stopping the pod, since a stopped
   pod still holds its storage: detach it from the pod or delete the pod.
-- **Key messages point to the console's API keys tab.** The `invalid_api_key` next step, the README and the
-  `meshive-migrate` guide name **Credentials > API keys**, the new name of the SDK & CLI keys tab. The same key works
+- **Key messages point to the console's API keys tab.** The `invalid_api_key` next step and the README
+  name **Credentials > API keys**, the new name of the SDK & CLI keys tab. The same key works
   for the SDK, the CLI and the REST API.
 
 ## v1.19.0
