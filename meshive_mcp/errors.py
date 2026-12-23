@@ -269,8 +269,8 @@ _CONFLICT_CODES = {
     "price changed": ("price_changed", "Nothing was created: the price went above the user's cap before placement. Show "
                                        "`pricePerHourUsd` and ask whether to raise the cap or choose other hardware. "
                                        "Do not raise or remove the cap without their explicit consent."),
-    "storage in use": ("storage_in_use", "The storage is mounted by the pods in `linkedPods`. Stop/delete or detach them "
-                                         "first (ask the user)."),
+    "storage in use": ("storage_in_use", "The storage is mounted by the pods in `linkedPods`. Detach it from them or "
+                                         "delete them first (ask the user). Stopping a pod doesn't release it."),
     "workspace not empty": ("workspace_not_empty", NEXT_STEP_WORKSPACE_NOT_EMPTY),
     "request in progress": ("in_progress", "The same request is still being processed. Wait a few seconds, then check the "
                                            "matching list tool instead of resubmitting."),
