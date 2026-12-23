@@ -3,7 +3,7 @@ name: meshive-pod-deploy
 description: Create a Meshive GPU or CPU pod the safe way: choose a GPU, pick an official template or a custom image, set the start command, storage, model set, input assets and ports, preview the price, get the user's yes, then create the pod and check that it runs. Use when the user wants to launch, deploy or spin up a pod, run a model or an image on a GPU, or attach storage or assets to a new pod.
 license: Apache-2.0
 metadata:
-  version: "0.2.3"
+  version: "0.2.4"
 ---
 
 # Deploy a Meshive pod
@@ -17,8 +17,8 @@ Create a pod that the user has seen priced and agreed to, then confirm it came u
 | Tool | Use |
 | --- | --- |
 | `workspaces` | Find the workspace id. Pass `workspace` to every call when the user has more than one. |
-| `gpus` | Models, VRAM and hourly prices: `gpus(min_vram_gb=24)`. `rental_type="spot"` is cheaper but can be interrupted. |
-| `cpus` | CPU lines, for a pod without a GPU. |
+| `gpus` | Models, VRAM and hourly prices: `gpus(min_vram_gb=24)`. `rental_type="spot"` is cheaper but can be interrupted. Signed in, each item's `machines` gives every machine's `region`, `cuda`, `uptime_percent`, `download_mbps` and `upload_mbps`; `region`, `min_cuda`, `min_uptime`, `min_download_mbps` and `min_upload_mbps` filter on them. |
+| `cpus` | CPU lines, for a pod without a GPU. Same `machines` and filters as `gpus`, without `min_cuda`. |
 | `templates` | Official templates, `templates(template=ID)` for one full spec, `templates(image="org/name:tag")` to read what an image declares. |
 | `save_template` | Admin or billing role: save a custom template from an image no official template offers. No preview; costs nothing. |
 | `model_sets` | Ready-made model bundles for a template: `model_sets(template_id=ID)`. |
@@ -40,7 +40,7 @@ If a tool is not in your list (the client may hide some tools of a large server,
 
 ## Steps
 
-1. **GPU.** `gpus` for models and prices, with `min_vram_gb` for the model's memory need. A pod can have several GPUs (`gpu_count`). Leave `gpu_model` out for a CPU pod and pick a line with `cpus`.
+1. **GPU.** `gpus` for models and prices, with `min_vram_gb` for the model's memory need. A pod can have several GPUs (`gpu_count`). Leave `gpu_model` out for a CPU pod and pick a line with `cpus`. When the user needs a CUDA version, a country, an uptime or a network speed, filter the list (`gpus(min_cuda="12.8", min_uptime=99, min_download_mbps=500)`) and show the matching machines. These filters narrow the list only. Only CUDA is enforced at placement: pass `min_cuda` to `estimate_pod` and `create_pod`, and the pod goes only to a machine whose GPU driver supports that CUDA version or later; if none does, the call is refused with `no_capacity` and nothing is created. Say plainly that region, uptime and speed are not enforced when the pod is placed.
 2. **Template.** Prefer an official template from `templates`; each one says what it runs and which ports it opens. For an image of the user's own, read it first with `templates(image=...)`; a private image needs a `registry_login_id` from `source_credentials`, and logins are added in the console. If no template fits, `save_template` makes a custom one (admin or billing role).
 3. **Start command.** Leave `command` out to run what the template or image runs. A start command **replaces both the image's ENTRYPOINT and CMD**, so write the whole command, not just extra arguments, and keep it running: when it exits the container exits. Up to 32,000 characters.
 4. **Storage.** `local_volumes` creates new local storage on the pod's machine with the pod; `update_pod(local_volumes=...)` can add it later, with a preview and a restart of a running pod. It bills by size, also while the pod is stopped. Network storage is made first with `create_storage`, then attached with `volumes=[{"storage": PV_NAME, "mount_path": "/data"}]`. Spot pods cannot have local volumes.
