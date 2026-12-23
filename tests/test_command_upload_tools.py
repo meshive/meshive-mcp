@@ -149,3 +149,63 @@ async def test_upload_links_are_marked_as_capabilities(mcp_client):
     desc = tools["upload_asset"].description
     assert "let anyone who has them upload into this asset" in desc and "curl.exe" in desc
     assert "over 200 MiB need the CLI" in desc
+
+
+async def test_a_command_over_the_length_limit_points_to_the_file_paths(mcp_client, fake, with_key, monkeypatch):
+    from meshive.exceptions import MeshiveAPIError
+
+    message = "command: String should have at most 32000 characters"
+
+    async def run_command(self, pod, ws, command, *, timeout=20, background=False):
+        raise MeshiveAPIError(422, message, title="Invalid Request",
+                              raw={"detail": {"title": "Invalid Request", "message": message}})
+    fake["setup"] = lambda inst: monkeypatch.setattr(type(inst), "run_command", run_command)
+    result = await mcp_client.call_tool("run_command", {"pod": "pod-1", "command": "echo x"})
+    body = _payload(result)
+    assert result.is_error and body["code"] == "command_too_long" and body["message"] == message
+    step = body["next_step"]
+    assert step.startswith("Nothing was run.") and "in pieces" in step and "meshive cp" in step
+    assert "upload_asset" in step and "download_links" in step and "curl" in step
+
+
+async def test_a_rate_limited_command_keeps_the_wait_and_adds_the_file_paths(mcp_client, fake, with_key, monkeypatch):
+    from meshive.exceptions import RateLimitError
+
+    async def run_command(self, pod, ws, command, *, timeout=20, background=False):
+        raise RateLimitError(429, "Rate limit exceeded. Please try again in 27 seconds.", title="Too Many Requests",
+                             retry_after=27.0)
+    fake["setup"] = lambda inst: monkeypatch.setattr(type(inst), "run_command", run_command)
+    body = _payload(await mcp_client.call_tool("run_command", {"pod": "pod-1", "command": "echo x"}))
+    assert body["code"] == "rate_limited" and body["retry_after"] == 27
+    assert "Wait at least 27s" in body["next_step"] and "meshive cp" in body["next_step"]
+
+
+async def test_other_command_errors_are_unchanged(mcp_client, fake, with_key, monkeypatch):
+    from meshive.exceptions import MeshiveAPIError
+
+    async def run_command(self, pod, ws, command, *, timeout=20, background=False):
+        raise MeshiveAPIError(422, "timeout: Input should be less than or equal to 25", title="Invalid Request")
+    fake["setup"] = lambda inst: monkeypatch.setattr(type(inst), "run_command", run_command)
+    body = _payload(await mcp_client.call_tool("run_command", {"pod": "pod-1", "command": "echo x"}))
+    assert body["code"] == "invalid_request" and "meshive cp" not in body["next_step"]
+
+
+async def test_run_command_description_says_how_files_go_in(mcp_client):
+    desc = {t.name: t for t in (await mcp_client.list_tools()).tools}["run_command"].description
+    assert "never split a file into many run_command calls" in desc and "32,000 characters" in desc
+    assert "meshive cp <file> <workspace>/<pod>:<path>" in desc and "upload_asset" in desc and "curl" in desc
+
+
+async def test_an_empty_command_is_not_reported_as_too_long(mcp_client, fake, with_key, monkeypatch):
+    from meshive.exceptions import MeshiveAPIError
+
+    message = "command: String should have at least 1 character"
+
+    async def run_command(self, pod, ws, command, *, timeout=20, background=False):
+        raise MeshiveAPIError(422, message, title="Invalid Request",
+                              raw={"detail": {"title": "Invalid Request", "message": message}})
+    fake["setup"] = lambda inst: monkeypatch.setattr(type(inst), "run_command", run_command)
+    result = await mcp_client.call_tool("run_command", {"pod": "pod-1", "command": "echo x"})
+    body = _payload(result)
+    assert result.is_error and body["code"] != "command_too_long"
+    assert "meshive cp" not in body.get("next_step", "")

@@ -3,6 +3,44 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
+## v1.20.0
+
+Needs `meshive` 1.18 or later.
+
+### Added
+
+- **Machine details and filters on `gpus` and `cpus`.** Each item's `machines` lists the machines behind it: what one
+  pod can get there, the host's `region`, the highest `cuda` its GPU driver supports, `uptime_percent` and measured
+  `download_mbps`/`upload_mbps`. Both tools take `region`, `min_uptime`, `min_download_mbps` and `min_upload_mbps`, and
+  `gpus` also `min_cuda`. The filters narrow the list only.
+- **`create_pod` and `estimate_pod` take `min_cuda`** ("12.8"): the GPU pod is placed only on machines whose GPU
+  driver supports that CUDA version or later, and an edit keeps it.
+- **`ssh_access` reports the pod's SSH host keys.** `key_login.host_keys` lists them and `key_login.known_hosts` has
+  them as known_hosts lines (`[host]:port <type> <base64>`); both are null when the server doesn't report them. With
+  those lines in a known_hosts file passed as `-o UserKnownHostsFile=<file> -o StrictHostKeyChecking=yes`, ssh, scp
+  and sftp check the host without the "authenticity of host can't be established" question, which an agent without a
+  terminal can't answer.
+
+### Changed
+
+- **`run_command` says how to bring files into a pod.** Its description and two of its errors point to the right way
+  by where the file is, instead of a file's contents sent in pieces through many calls: small text in one command;
+  files on the user's computer with `meshive cp` (the CLI, over the user's SSH key) from the agent's own terminal, or
+  with `upload_asset` and then `curl` of the download link inside the pod. A command over the length limit is now
+  `command_too_long`, and a rate-limited `run_command` adds the same advice to its wait.
+- **Storage prices per GiB-month show the full price.** `price_per_gb_month_display` and `storage_per_gb_month_display`,
+  and the previews that name the price, use up to 4 decimals like the console: $0.015 was shown as "$0.02".
+- **The wait on `rate_limited` is the server's.** It comes from `Retry-After`, or from the error body when that header
+  is missing, rounded up. The account's limit on commands running at once is its own code, `too_many_commands`: it
+  ends when a command finishes, so it says to wait for one instead of a number of seconds.
+- **`start_pod` says the compute rate is set again at start.** A stopped pod takes the current rate for its hardware when
+  it starts, so the `confirm=false` preview says billing resumes at today's rate and shows the last rate for reference.
+- **Storage that a pod uses.** The error when it can't be deleted no longer suggests stopping the pod, since a stopped
+  pod still holds its storage: detach it from the pod or delete the pod.
+- **Key messages point to the console's API keys tab.** The `invalid_api_key` next step and the README
+  name **Credentials > API keys**, the new name of the SDK & CLI keys tab. The same key works
+  for the SDK, the CLI and the REST API.
+
 ## v1.19.0
 
 Needs `meshive` 1.17 or later.

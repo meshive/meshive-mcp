@@ -171,7 +171,7 @@ def register(server: MCPServer) -> None:
             payload: dict[str, Any] = {"workspace": ws, "workspace_name": label, "current": _destination(current)}
             if new_id is None:
                 storage = await call(client.get_asset_storage, ws)
-                price = money.usd(storage.price_per_gb_month)
+                price = money.per_gib(storage.price_per_gb_month)
                 payload["new"] = {"destination": "managed", "bucket_id": None, "label": None, "bucket": None,
                                   "applies_to": "task outputs"}
                 payload.update({"price_per_gb_month": storage.price_per_gb_month, "price_per_gb_month_display": price})

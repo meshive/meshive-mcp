@@ -1197,7 +1197,7 @@ async def _copy_from_reference(client: Any, source: str, workspace: str | None, 
         payload["estimated_monthly_cost_display"] = cost.get("display")
         if cost:
             price = (f" It is billed at about {cost['display']} per month while kept "
-                     f"({money.usd(storage.price_per_gb_month)}/GiB-month).")
+                     f"({money.per_gib(storage.price_per_gb_month)}/GiB-month).")
     question = (f"Copy {_files(plan.matched_count)} ({_size_text(plan.total_bytes)}) from '{current.name}' into a "
                 f"new asset in Meshive storage?{price or ' It is billed per GiB-month while kept.'} The source folder "
                 "stays as it is.")

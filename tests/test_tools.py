@@ -631,6 +631,32 @@ async def test_gpus_with_key_normalizes_fields(mcp_client, fake, with_key):
     assert row["max_gpus_per_pod"] == 2
 
 
+async def test_gpus_shows_and_filters_machines(mcp_client, fake, with_key):
+    args = {"region": "KR,US", "min_cuda": "12.8", "min_uptime": 99, "min_download_mbps": 500, "min_upload_mbps": 0}
+    body = _payload(await mcp_client.call_tool("gpus", args))
+    assert ("list_gpus", (), {"rental_type": "demand", "min_vram": None, **args}) in fake["last"].calls
+    known, unknown = body["items"][0]["machines"]
+    assert known == {"max_gpus": 2, "max_vcpus": 16, "max_ram": 65536, "region": "KR", "cuda": "13.5",
+                     "uptime_percent": 99.23, "download_mbps": 4616, "upload_mbps": 4637}
+    assert unknown["region"] is None and unknown["cuda"] is None and unknown["download_mbps"] is None
+
+    # Filters left out aren't sent, so the server's defaults hold.
+    await mcp_client.call_tool("gpus", {"min_vram_gb": 24})
+    assert ("list_gpus", (), {"rental_type": "demand", "min_vram": 24}) in fake["last"].calls
+    bad = await mcp_client.call_tool("gpus", {"rental_type": "task", "region": "KR"})
+    assert bad.is_error and _payload(bad)["code"] == "invalid_argument"
+    desc = {t.name: t.description for t in (await mcp_client.list_tools()).tools}["gpus"]
+    assert "`machines`" in desc and "narrow the list" in desc and "pass `min_cuda` to create_pod" in desc
+
+    await mcp_client.call_tool("cpus", {"region": "KR", "min_upload_mbps": 1000})
+    assert ("list_cpus", (), {"rental_type": "demand", "region": "KR", "min_upload_mbps": 1000}) in fake["last"].calls
+
+
+async def test_keyless_gpus_refuses_machine_filters(mcp_client, fake):
+    result = await mcp_client.call_tool("gpus", {"min_uptime": 99})
+    assert result.is_error and _payload(result)["code"] == "no_api_key"
+
+
 async def test_cpus_lists_lines_with_console_prices(mcp_client, fake, with_key):
     body = _payload(await mcp_client.call_tool("cpus", {"rental_type": "spot"}))
     assert body["total"] == 1
@@ -1156,7 +1182,7 @@ async def test_money_fields_carry_a_console_matching_display_string(mcp_client, 
         "create_storage", {"name": "s", "size_gb": 10, "workspace": WS}))["estimate"]
     # 0.000097/h — with 2 decimals it would be "$0.00" and read as "free". The console shows "$0.000".
     assert storage_est["price_per_hour_display"] == "$0.000"
-    assert storage_est["price_per_gb_month_display"] == "$0.07"      # the GiB·month unit price is a total-type amount → 2 decimals
+    assert storage_est["price_per_gb_month_display"] == "$0.07"      # the GiB·month unit price: 2 to 4 decimals
 
     est = _payload(await mcp_client.call_tool("estimate_pod", {"name": "p", "template_id": 1, "workspace": WS}))
     assert est["price_per_hour_display"] == "$0.068"

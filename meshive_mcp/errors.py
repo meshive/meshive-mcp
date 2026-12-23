@@ -8,6 +8,7 @@ the model retries immediately and makes things worse.
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 import httpx
@@ -38,7 +39,7 @@ except ImportError:     # an SDK without it has no auto-stop arguments to refuse
 
 CONSOLE_URL = "https://console.meshive.ai"
 
-KEYS_PAGE = f"{CONSOLE_URL}, Credentials > SDK & CLI keys"
+KEYS_PAGE = f"{CONSOLE_URL}, Credentials > API keys"
 # How to swap keys — keys expire (write keys default to 30 days), and Claude Code's `mcp add` rejects a name that already exists.
 REPLACE_KEY = ("replace the old key in this MCP server's configuration (in Claude Code, run "
                "`claude mcp remove meshive` first, then add it again)")
@@ -268,8 +269,8 @@ _CONFLICT_CODES = {
     "price changed": ("price_changed", "Nothing was created: the price went above the user's cap before placement. Show "
                                        "`pricePerHourUsd` and ask whether to raise the cap or choose other hardware. "
                                        "Do not raise or remove the cap without their explicit consent."),
-    "storage in use": ("storage_in_use", "The storage is mounted by the pods in `linkedPods`. Stop/delete or detach them "
-                                         "first (ask the user)."),
+    "storage in use": ("storage_in_use", "The storage is mounted by the pods in `linkedPods`. Detach it from them or "
+                                         "delete them first (ask the user). Stopping a pod doesn't release it."),
     "workspace not empty": ("workspace_not_empty", NEXT_STEP_WORKSPACE_NOT_EMPTY),
     "request in progress": ("in_progress", "The same request is still being processed. Wait a few seconds, then check the "
                                            "matching list tool instead of resubmitting."),
@@ -1005,6 +1006,18 @@ def _node_updating_wait(exc: MeshiveAPIError) -> int | None:
     return max(1, min(wait, 60))
 
 
+def _rate_limit_wait(exc: RateLimitError) -> int:
+    """Seconds the server says to wait: its Retry-After header, else `retry_after` in the error body, else 30. Rounded
+    up, so that waiting exactly that long is enough."""
+    wait = exc.retry_after
+    if not wait:
+        detail = exc.raw.get("detail") if isinstance(exc.raw, dict) else None
+        body = detail.get("retry_after", detail.get("retryAfter")) if isinstance(detail, dict) else None
+        if isinstance(body, (int, float)) and not isinstance(body, bool) and body > 0:
+            wait = body
+    return max(1, math.ceil(wait)) if wait else 30
+
+
 def translate(exc: BaseException) -> ToolError:
     """SDK/network exceptions → ToolError. A ToolError passes through unchanged."""
     if isinstance(exc, ToolError):
@@ -1048,8 +1061,14 @@ def translate(exc: BaseException) -> ToolError:
     if isinstance(exc, RateLimitError) and (exc.title or "").strip().lower() == _EXPORT_LIMIT_TITLE:
         # A daily allowance, not a burst limit: waiting seconds doesn't help.
         return tool_error("export_limit_reached", exc.message or "Daily export limit reached.", NEXT_STEP_EXPORT_LIMIT)
+    if isinstance(exc, RateLimitError) and (exc.title or "").strip().lower() == "too many commands":
+        # run_command: the account's limit on commands running at once. It ends when one of them finishes, not after
+        # a set time, so the server sends no wait.
+        return tool_error("too_many_commands", exc.message or "Too many commands are running for this account.",
+                          "Wait for a running command to finish (check background runs with command_status), then "
+                          "send one command at a time. Start long work with background=true.")
     if isinstance(exc, RateLimitError):
-        wait = int(exc.retry_after) if exc.retry_after else 30
+        wait = _rate_limit_wait(exc)
         return tool_error("rate_limited", exc.message or "Rate limit exceeded.",
                           f"Do not retry immediately. Wait at least {wait}s before calling any Meshive tool again.",
                           retry_after=wait)

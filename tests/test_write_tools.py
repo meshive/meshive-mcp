@@ -61,6 +61,18 @@ async def test_create_pod_passes_local_volumes_and_cpu_line_but_not_region(mcp_c
     assert kw["local_volumes"] == local and kw["cpu_line"] == "amd-epyc-4-ddr5" and "region" not in kw
 
 
+async def test_create_pod_passes_min_cuda_only_when_given(mcp_client, fake, with_key):
+    args = {"name": "p", "template_id": 457, "gpu_model": "RTX 5090", "min_cuda": "13.0"}
+    prev = _payload(await mcp_client.call_tool("create_pod", args))
+    assert _calls(fake, "estimate_pod")[-1][2]["min_cuda"] == "13.0"
+    _payload(await mcp_client.call_tool("create_pod", {**args, "confirm": True, "operation_id": prev["operation_id"]}))
+    assert _calls(fake, "create_pod")[-1][2]["min_cuda"] == "13.0"
+    await mcp_client.call_tool("estimate_pod", {"name": "p", "template_id": 457, "gpu_model": "RTX 5090"})
+    assert "min_cuda" not in _calls(fake, "estimate_pod")[-1][2]
+    props = {t.name: t for t in (await mcp_client.list_tools()).tools}["create_pod"].input_schema["properties"]
+    assert "CUDA" in props["min_cuda"]["description"]
+
+
 async def test_estimate_pod_mentions_local_storage_only_when_present(mcp_client, fake, with_key):
     plain = _payload(await mcp_client.call_tool("estimate_pod", {"name": "p", "template_id": 1, "region": "KR"}))
     assert "local storage" not in plain["next_step"] and "region" not in _calls(fake, "estimate_pod")[0][2]
@@ -166,7 +178,8 @@ async def test_lifecycle_tools(mcp_client, fake, with_key):
 async def test_start_pod_needs_confirm_because_billing_resumes(mcp_client, fake, with_key):
     prev = _payload(await mcp_client.call_tool("start_pod", {"pod": "pod-2", "placement": "any_node"}))
     assert prev["confirmed"] is False and prev["action"] == "start_pod" and prev["pod"]["pod_name"] == "pod-2"
-    assert "Billing resumes at $0.500/hour" in prev["question"] and "confirm=true" in prev["next_step"]
+    assert "Billing resumes at today's rate" in prev["question"] and "confirm=true" in prev["next_step"]
+    assert "it was $0.500/hour when it last ran" in prev["question"]
     assert prev["pod"]["price_per_hour_display"] == "$0.500"
     assert not _calls(fake, "start_pod")
     done = _payload(await mcp_client.call_tool("start_pod", {"pod": "pod-2", "placement": "any_node", "allow_data_loss": True, "confirm": True, "operation_id": "test-operation-0001"}))

@@ -364,7 +364,7 @@ def test_host_refusals_carry_their_own_retry_advice():
 def test_key_next_steps_name_the_credentials_page():
     from meshive_mcp.errors import NEXT_STEP_INVALID_KEY, NEXT_STEP_NO_KEY, NEXT_STEP_WRITE_SCOPE
     for step in (NEXT_STEP_NO_KEY, NEXT_STEP_INVALID_KEY, NEXT_STEP_WRITE_SCOPE):
-        assert "https://console.meshive.ai, Credentials > SDK & CLI keys" in step
+        assert "https://console.meshive.ai, Credentials > API keys" in step
         assert "Account > API keys" not in step
 
 
@@ -383,3 +383,23 @@ def test_a_machine_installing_a_short_update_says_to_wait_the_servers_time():
     other = _body(MeshiveAPIError(503, "m", raw={"detail": {"code": "something_else"}}))
     assert other["retry_after"] == 30 and "short software update" not in other["next_step"]
 
+
+
+def test_rate_limit_wait_comes_from_the_body_when_the_header_is_missing():
+    """The API sends the wait both as Retry-After and as detail.retry_after."""
+    raw = {"detail": {"title": "Too Many Requests", "message": "Rate limit exceeded. Please try again in 27 seconds.",
+                      "retry_after": 27}}
+    b = _body(RateLimitError(429, "Rate limit exceeded.", title="Too Many Requests", raw=raw))
+    assert b["retry_after"] == 27 and "Wait at least 27s" in b["next_step"]
+    assert _body(RateLimitError(429, "x", retry_after=2.4))["retry_after"] == 3      # rounded up
+    assert _body(RateLimitError(429, "x"))["retry_after"] == 30
+
+
+def test_too_many_commands_waits_for_one_to_finish():
+    message = "3 commands are already running for this account. Wait for one to finish, or start long work with " \
+              "background=true."
+    b = _body(RateLimitError(429, message, title="Too Many Commands",
+                             raw={"detail": {"title": "Too Many Commands", "code": "too_many_commands",
+                                             "message": message}}))
+    assert b["code"] == "too_many_commands" and b["message"] == message
+    assert "finish" in b["next_step"] and "command_status" in b["next_step"] and "retry_after" not in b

@@ -7,6 +7,8 @@ whether the user agreed.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import math
 import re
 from datetime import datetime
@@ -58,6 +60,9 @@ _TemplateId = Annotated[int | str | str, Field(description="Template name or id,
 _GpuModel = Annotated[str | None, Field(description="GPU model from the gpus tool. Omit it for a CPU pod.")]
 _CpuLine = Annotated[str | None, Field(description=(
     "CPU pods only: a `cpu_line` value from the cpus tool. Default: the cheapest line that fits."))]
+_MinCuda = Annotated[str | None, Field(description=(
+    'GPU pods only: the lowest CUDA version the machine\'s GPU driver must support, e.g. "12.8" — the pod is placed '
+    "only on such machines (the gpus tool's `machines[].cuda`). Edits keep it."))]
 _Vcpu = Annotated[int | None, Field(description="vCPUs for the whole pod, one of the sizes the console offers.")]
 _RamGb = Annotated[int | None, Field(description="RAM for the whole pod in GiB, one of the sizes the console offers.")]
 _Volumes = Annotated[list[dict[str, str]] | None, Field(description=(
@@ -130,6 +135,15 @@ _SSH_HANDLE = re.compile(r"p-[0-9a-f]{16}")
 _SSH_ALIAS = re.compile(r"meshive-[A-Za-z0-9._-]{1,64}")
 _KEY_RETRY = ("If the key is refused, don't try it again and again: repeated failed logins block the user's IP for "
               "a few minutes. Use the password instead.")
+# The pod's SSH server host keys as the server reports them ("<type> <base64>"): only OpenSSH public key types, the
+# blob naming the same type, nothing else on the line, since each becomes a known_hosts line on the user's computer.
+_HOST_KEY = re.compile(r"(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)) ([A-Za-z0-9+/]+={0,2})")
+_MAX_HOST_KEYS = 8
+_KEY_HOST_CHECK = (" To connect without the \"authenticity of host can't be established\" question, which a program "
+                   "without a terminal can't answer, put the `known_hosts` lines in a known_hosts file (for example "
+                   "~/.ssh/meshive_known_hosts) and add `-o UserKnownHostsFile=<that file> -o "
+                   "StrictHostKeyChecking=yes` to ssh, scp or sftp; then the host is checked against these keys. The "
+                   "Meshive CLI's `meshive ssh` and `meshive cp` do this themselves.")
 _KEY_TOOLS = (" `tools` is false: scp, sftp and VS Code may not work in this pod until it is restarted once; a shell "
               "and remote commands work.")
 _KEY_NONE = ("The user has no SSH key on their account. They can add one in the console under Credentials or with "
@@ -158,6 +172,28 @@ def _is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def _host_key_ok(entry: Any) -> bool:
+    if not isinstance(entry, str) or len(entry) > 4096:
+        return False
+    match = _HOST_KEY.fullmatch(entry)
+    if match is None:
+        return False
+    try:
+        blob = base64.b64decode(match.group(2), validate=True)
+    except (binascii.Error, ValueError):
+        return False
+    if base64.b64encode(blob).decode("ascii") != match.group(2) or len(blob) < 32:
+        return False
+    return blob[4:4 + int.from_bytes(blob[:4], "big")] == match.group(1).encode("ascii")
+
+
+def _host_keys(raw: Any) -> list[str] | None:
+    """The reported host keys, or None when there are none or one doesn't look like an OpenSSH public key."""
+    if not isinstance(raw, list) or not 0 < len(raw) <= _MAX_HOST_KEYS or not all(map(_host_key_ok, raw)):
+        return None
+    return list(dict.fromkeys(raw))
+
+
 async def _key_login(client: Any, pod: str, ws: str) -> dict[str, Any] | None:
     """How the user can log in to the pod with their own SSH key, or None when this SDK or server doesn't say, the
     read fails, or the answer doesn't have the expected shape."""
@@ -183,10 +219,15 @@ async def _key_login(client: Any, pod: str, ws: str) -> dict[str, Any] | None:
         return None
     enabled, node_ready, key_count = access["enabled"], access["nodeReady"], access["userKeyCount"]
     ready = enabled and node_ready and key_count > 0 and handle is not None
+    host_keys = _host_keys(raw.get("hostKeys"))
+    name = host if port == 22 else f"[{host}]:{port}"
+    known_hosts = [f"{name} {key}" for key in host_keys] if host_keys else None
     if ready:
         step = "The user can log in with their own SSH key: give them `command`. " + _KEY_RETRY
         if tools is False:
             step += _KEY_TOOLS
+        if known_hosts:
+            step += _KEY_HOST_CHECK
     elif not enabled or handle is None:
         step = "SSH key login isn't available for this pod; use the password."
     elif not node_ready:
@@ -195,7 +236,8 @@ async def _key_login(client: Any, pod: str, ws: str) -> dict[str, Any] | None:
         step = _KEY_NONE
     return {"host": host, "port": port, "handle": handle, "alias": alias,
             "key_access": {"enabled": enabled, "node_ready": node_ready, "user_key_count": key_count},
-            "tools": tools, "command": f"ssh -p {port} {handle}@{host}" if ready else None, "next_step": step}
+            "tools": tools, "command": f"ssh -p {port} {handle}@{host}" if ready else None,
+            "host_keys": host_keys, "known_hosts": known_hosts, "next_step": step}
 _Region = Annotated[str | None, Field(description="Accepted for compatibility and ignored.")]
 _MaxPricePerHour = Annotated[float | None, Field(description=(
     "Checked against the estimate (compute plus new local_volumes) before creating, and caps the final COMPUTE "
@@ -596,7 +638,8 @@ def register(server: MCPServer) -> None:
     async def estimate_pod(ctx: Context[Any, Any], name: str, template_id: _TemplateId, workspace: _Workspace = None,
                            gpu_model: _GpuModel = None, gpu_count: int = 1, gpu_vram_gb: int | None = None,
                            rental_type: str = "demand", vcpu: _Vcpu = None, ram_gb: _RamGb = None,
-                           cpu_line: _CpuLine = None, volumes: _Volumes = None,
+                           cpu_line: _CpuLine = None, min_cuda: _MinCuda = None,
+                           volumes: _Volumes = None,
                            local_volumes: _LocalVolumes = None,
                            env: _Env = None, secret_keys: _SecretKeys = None,
                            ports: _Ports = None, command: _Command = None,
@@ -625,7 +668,7 @@ def register(server: MCPServer) -> None:
             _check_auto_stop_args(client, auto_stop)
             est = await call(client.estimate_pod, name, template_id, workspace=ws, **auto_stop, **_pod_kwargs(
                 gpu_model=gpu_model, gpu_count=gpu_count, gpu_vram_gb=gpu_vram_gb, rental_type=rental_type, vcpu=vcpu,
-                ram_gb=ram_gb, cpu_line=cpu_line, volumes=volumes, local_volumes=local_volumes, env=env,
+                ram_gb=ram_gb, cpu_line=cpu_line, min_cuda=min_cuda, volumes=volumes, local_volumes=local_volumes, env=env,
                 secret_keys=secret_keys, ports=ports, template_ports=template_ports, command=command,
                 internet_premium=internet_premium,
                 uptime_premium=uptime_premium, cpu_premium=cpu_premium, max_price_per_hour=max_price_per_hour,
@@ -660,7 +703,8 @@ def register(server: MCPServer) -> None:
     async def create_pod(ctx: Context[Any, Any], name: str, template_id: _TemplateId, workspace: _Workspace = None,
                          gpu_model: _GpuModel = None, gpu_count: int = 1, gpu_vram_gb: int | None = None,
                          rental_type: str = "demand", vcpu: _Vcpu = None, ram_gb: _RamGb = None,
-                         cpu_line: _CpuLine = None, volumes: _Volumes = None,
+                         cpu_line: _CpuLine = None, min_cuda: _MinCuda = None,
+                         volumes: _Volumes = None,
                          local_volumes: _LocalVolumes = None,
                          env: _Env = None, secret_keys: _SecretKeys = None,
                          ports: _Ports = None, command: _Command = None,
@@ -685,7 +729,8 @@ def register(server: MCPServer) -> None:
         sets them so: ask the user whether to lock them ("locked": true on their `template_ports` items).
         """
         kwargs = _pod_kwargs(gpu_model=gpu_model, gpu_count=gpu_count, gpu_vram_gb=gpu_vram_gb, rental_type=rental_type,
-                             vcpu=vcpu, ram_gb=ram_gb, cpu_line=cpu_line, volumes=volumes, local_volumes=local_volumes,
+                             vcpu=vcpu, ram_gb=ram_gb, cpu_line=cpu_line, min_cuda=min_cuda, volumes=volumes,
+                             local_volumes=local_volumes,
                              env=env, secret_keys=secret_keys, ports=ports, template_ports=template_ports,
                              command=command,
                              internet_premium=internet_premium, uptime_premium=uptime_premium, cpu_premium=cpu_premium,
@@ -831,8 +876,10 @@ def register(server: MCPServer) -> None:
     async def start_pod(ctx: Context[Any, Any], pod: str, workspace: str | None = None,
                         placement: str | None = None, confirm: bool = False, allow_data_loss: bool = False,
                         operation_id: str | None = None) -> dict[str, Any]:
-        """Start a stopped pod; hourly billing resumes. With confirm=false (default) it only returns the pod's current
-        state and hourly price and changes nothing; call again with confirm=true after the user agreed to pay again.
+        """Start a stopped pod; hourly billing resumes at today's rate for its hardware (the price table changes weekly,
+        so it can differ from the rate it had when it last ran). With confirm=false (default) it only returns the pod's
+        current state and last hourly price and changes nothing; call again with confirm=true after the user agreed to
+        pay again.
         `placement`: omit it (default) and the server picks what the console's Start button would; the result's
         `placement` says which one it used. Or choose: "same_node" starts it on its original machine now;
         "wait_same_node" waits until that machine has room and then starts it there; "any_node" moves it to another
@@ -875,8 +922,9 @@ def register(server: MCPServer) -> None:
                     # null: not known until the server picks the placement.
                     "requires_data_loss_consent": None if choice is None else loss,
                     "data_loss_warning": _said(warnings).strip()},
-                    f"Start pod '{current.user_alias or pod}' ({current.status})? Billing resumes "
-                    f"at {money.hourly(current.price_per_hour)}/hour compute plus "
+                    # The server sets the compute rate again from today's price table when the pod starts.
+                    f"Start pod '{current.user_alias or pod}' ({current.status})? Billing resumes at today's rate "
+                    f"for its hardware (it was {money.hourly(current.price_per_hour)}/hour when it last ran) plus "
                     f"{money.hourly(current.storage_rate_per_hour)}/hour storage." + where + _said(warnings) + consent),
                     warnings), pod)
             # Consent is for a known move, so it goes only with an explicit placement.
@@ -1170,7 +1218,7 @@ def register(server: MCPServer) -> None:
     async def ssh_access(ctx: Context[Any, Any], pod: str, workspace: str | None = None) -> dict[str, Any]:
         """Get a one-time SSH login for a pod, only when the user asks to connect: the `command` to run and a `password` that expires in a few minutes (`expires_at`).
         It needs a read & write key; each call issues a new password. Give both to the user and nothing else — never run the command yourself or put the password in files, commits or other tools.
-        `key_login` says whether the user can log in with their own SSH key instead: when `key_login.command` is set, give it to the user too; it isn't a secret. It is null when the server doesn't offer key login.
+        `key_login` says whether the user can log in with their own SSH key instead: when `key_login.command` is set, give it to the user too; it isn't a secret. It is null when the server doesn't offer key login. `key_login.known_hosts` (null when not reported) are known_hosts lines with the pod's SSH server host keys: trusting exactly these connects without the host trust question, and checks the host.
         A stopped or waiting pod can't be logged in to: no password is issued, `password` and `command` are null and `next_step` says what has to happen first."""
         async with meshive_client(ctx) as client:
             ws = await resolve(client, workspace)

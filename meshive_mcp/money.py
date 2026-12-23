@@ -48,6 +48,13 @@ def usd(value: Any) -> str:
     return _fmt(value, 2)
 
 
+def per_gib(value: Any) -> str:
+    """A storage price per GiB per month → "$0.015" (2 to 4 decimals, like the console): 2 decimals alone would show
+    it as "$0.02"."""
+    text = _fmt(value, 4)
+    return text if text == MISSING else text[:-2] + text[-2:].rstrip("0")
+
+
 def per_million(value: Any) -> str:
     """A price per million tokens → "$0.1500" (4 decimals): these are small amounts, and 2 decimals would show
     different prices as the same."""
