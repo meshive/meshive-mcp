@@ -7,6 +7,10 @@ latest release; self-hosted images are published to Docker Hub as `meshive/meshi
 
 ### Changed
 
+- The guides from `guides` match the Meshive plugin 0.2.4. The `meshive-pod-deploy` guide tells the agent that `gpus`
+  and `cpus` list each machine's region, CUDA version, uptime and network speed and filter on them, and that only
+  `min_cuda` on `estimate_pod` and `create_pod` is enforced when the pod is placed. The `meshive-migrate` guide maps
+  Vast.ai offer search filters to the same filters.
 - The `meshive-migrate` guide names **Credentials > API keys**, the new name of the SDK & CLI keys tab.
 
 ## v1.20.0
