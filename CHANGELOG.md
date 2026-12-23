@@ -3,16 +3,12 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
-## Unreleased
+## v1.20.0
 
-Needs `meshive` 1.17 or later.
+Needs `meshive` 1.18 or later.
 
 ### Added
 
-- **Which app asks for which sign-in value.** `pods` says in `connect_credentials` which ports' apps ask for a value
-  (`used_by_ports`): on a ComfyUI pod the password is for Jupyter and VS Code, not for ComfyUI. null means the template
-  doesn't say. `templates` shows the same for a template's variables, and `save_template` takes `"used_by_ports"` in an
-  `env` item.
 - **Machine details and filters on `gpus` and `cpus`.** Each item's `machines` lists the machines behind it: what one
   pod can get there, the host's `region`, the highest `cuda` its GPU driver supports, `uptime_percent` and measured
   `download_mbps`/`upload_mbps`. Both tools take `region`, `min_uptime`, `min_download_mbps` and `min_upload_mbps`, and
@@ -37,6 +33,30 @@ Needs `meshive` 1.17 or later.
 - **The wait on `rate_limited` is the server's.** It comes from `Retry-After`, or from the error body when that header
   is missing, rounded up. The account's limit on commands running at once is its own code, `too_many_commands`: it
   ends when a command finishes, so it says to wait for one instead of a number of seconds.
+- **`start_pod` says the compute rate is set again at start.** A stopped pod takes the current rate for its hardware when
+  it starts, so the `confirm=false` preview says billing resumes at today's rate and shows the last rate for reference.
+- **Storage that a pod uses.** The error when it can't be deleted no longer suggests stopping the pod, since a stopped
+  pod still holds its storage: detach it from the pod or delete the pod.
+- **Key messages point to the console's API keys tab.** The `invalid_api_key` next step, the README and the
+  `meshive-migrate` guide name **Credentials > API keys**, the new name of the SDK & CLI keys tab. The same key works
+  for the SDK, the CLI and the REST API.
+
+## v1.19.0
+
+Needs `meshive` 1.17 or later.
+
+### Added
+
+- **Which app asks for which sign-in value.** `pods` says in `connect_credentials` which ports' apps ask for a value
+  (`used_by_ports`): on a ComfyUI pod the password is for Jupyter and VS Code, not for ComfyUI. null means the template
+  doesn't say. `templates` shows the same for a template's variables, and `save_template` takes `"used_by_ports"` in an
+  `env` item.
+
+### Changed
+
+- **`maintenance_window` says cancelling emails the affected workspaces.** The preview, the tool description and the
+  next step after `"cancel"` say that the workspaces with pods or storage on the machine are emailed that the window is
+  cancelled (not when its end time has already passed). Before, they said no cancellation email was sent.
 
 ## v1.18.1
 
@@ -49,9 +69,6 @@ Needs `meshive` 1.16 or later.
   from its source before it starts (the preview says so). If the download fails, the pod still starts and the row in
   `pods` with `include_assets` shows why. A Meshive server that keeps linked assets only for running pods answers
   `pod_not_running`, with a next step to start the pod or use `update_pod` `add_input_assets`.
-- **Key messages point to the console's API keys tab.** The `invalid_api_key` next step, the README and the
-  `meshive-migrate` guide name **Credentials > API keys**, the new name of the SDK & CLI keys tab. The same key works
-  for the SDK, the CLI and the REST API.
 
 ## v1.18.0
 
