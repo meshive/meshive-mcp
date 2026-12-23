@@ -3,7 +3,7 @@ name: meshive-migrate
 description: Move workloads from Runpod or Vast.ai to Meshive. Inventory the source read-only, show a plan table with an hourly cost cap, rebuild pod settings as a template and pod, copy volume data with a checksum manifest, turn vLLM endpoints into servings, and verify each. Use when the user wants to migrate or move pods, instances, volumes, templates, endpoints or code from Runpod or Vast.ai to Meshive. The source is only read, apart from temporary steps the user approves. Also use when a migration to Meshive is under way or its packing or upload script (`pack_workspace.sh`, `mshv-` assets) failed or stopped.
 license: Apache-2.0
 metadata:
-  version: "0.2.3"
+  version: "0.2.4"
 ---
 
 # Migrate from Runpod or Vast.ai
@@ -62,7 +62,7 @@ If a tool is not in your list (hidden by the client, or no write rights), say so
 2. **Plan** with the field maps, `gpus`, `templates` and `estimate_pod`. Public models with an exact source (Hugging Face cache `models--org--name/snapshots/<commit>`, or a URL the source records) download again by default instead of uploading; list them apart, and the user may choose a full copy. For a Hugging Face model, skip the files its snapshot links resolve to, not a `blobs` folder ([Public models](reference/runpod.md#public-models)). Wait for a yes.
 3. **Template**: an official one for the app, moving only the user's data folders, not the source's app code or files tied to its version (say what you leave); or `save_template(name=..., image=...)` with the whole start command, since it replaces ENTRYPOINT and CMD. ComfyUI: [reference/comfyui.md](reference/comfyui.md).
 4. **Data** (commands in the references):
-   1. **Key first.** Check `[ -n "$MESHIVE_MIGRATE_KEY" ] && echo set`, never printing it. If unset, ask the user to create a 1-day Read & write key (Credentials › SDK & CLI keys), end this session, run `read -rs MESHIVE_MIGRATE_KEY && export MESHIVE_MIGRATE_KEY` (one line, in a code block) in their own terminal and start you again there in this conversation (Claude Code: `claude --continue`). Never offer a `!` command or chat for the key, or hand the user the SSH packing command: you start it.
+   1. **Key first.** Check `[ -n "$MESHIVE_MIGRATE_KEY" ] && echo set`, never printing it. If unset, ask the user to create a 1-day Read & write key (Credentials › API keys), end this session, run `read -rs MESHIVE_MIGRATE_KEY && export MESHIVE_MIGRATE_KEY` (one line, in a code block) in their own terminal and start you again there in this conversation (Claude Code: `claude --continue`). Never offer a `!` command or chat for the key, or hand the user the SSH packing command: you start it.
    2. **Pack and upload** with [scripts/pack_workspace.sh](scripts/pack_workspace.sh), detached on the source, skipping the models to download again. At each wait (rule 9), report the last `Uploaded … (N%)` line. If it reports too little space, stop and ask. When it ends, delete its `/tmp/mshv-*` files on the source without asking.
    3. **Receiving pod**: `create_pod` with `command="sleep infinity"`, storage at the source path and the asset ids in `input_assets`, after preview and a yes.
    4. **Unpack** with `run_command(background=true)`; follow it with `command_status`.

@@ -35,7 +35,7 @@ Record for each instance: image, launch mode, `args`, entrypoint and on-start sc
 | Raw TCP and UDP ports | None; use an SSH tunnel. |
 | Registry login (`--login`) | The user adds the login in the console; `source_credentials` gives its `registry_login_id` for `save_template`. |
 | Interruptible instance (bid) | `rental_type="spot"`: one listed price, no bid, network storage only. |
-| Offer search filters (reliability, location, verified) | None: Meshive places the pod. `max_price_per_hour` caps the rate. |
+| Offer search filters (reliability, location, CUDA version, network speed, verified) | Meshive places the pod. `gpus(min_uptime=..., region=..., min_cuda=..., min_download_mbps=..., min_upload_mbps=...)` shows which machines match, but only CUDA is enforced at placement: `min_cuda` on `create_pod`. Verified has no equivalent. `max_price_per_hour` caps the rate. |
 | `CONTAINER_ID`, `VAST_CONTAINERLABEL` in the app | `HOSTNAME`. `PUBLIC_IPADDR`, `VAST_TCP_PORT_*` and `CONTAINER_API_KEY` have no equivalent. |
 | Serverless endpoint and workergroup with the vLLM template | `detect_model`, `register_model`, `deploy_serving` as in [runpod.md](runpod.md). Calls through `openai.vast.ai` change base URL and key. |
 | Custom PyWorker or Deployment | Guidance only: a task for a job that runs to the end, or a pod for a server that stays up. The user decides. |
