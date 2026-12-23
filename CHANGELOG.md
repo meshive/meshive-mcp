@@ -5,6 +5,8 @@ latest release; self-hosted images are published to Docker Hub as `meshive/meshi
 
 ## v1.20.1
 
+Needs `meshive` 1.18 or later.
+
 ### Changed
 
 - The guides from `guides` match the Meshive plugin 0.2.4. The `meshive-pod-deploy` guide tells the agent that `gpus`
