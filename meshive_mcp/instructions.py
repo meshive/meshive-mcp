@@ -41,7 +41,7 @@ inference_keys). done means accepted, not completed; reconcile pending/unknown. 
 new ID.
 
 Moving pods: start_pod with placement=any_node or wait_any_node can move it to another machine, \
-deleting its scratch disks. confirm=true needs consent to resume billing; \
+deleting its own disks. confirm=true needs consent to resume billing; \
 allow_data_loss=true needs separate explicit consent to this pod's move. If an edit won't fit, \
 update_pod returns node_migration_required: ask the user before calling again with allow_node_migration=true, which \
 needs the same separate data-loss consent (allow_data_loss).

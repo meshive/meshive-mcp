@@ -244,10 +244,10 @@ _CONFLICT_CODES = {
     "price unavailable": ("price_unavailable", "The server cannot quote this capped request. Keep the user's cap; "
                            "do not remove or increase it without their explicit consent."),
     # start_pod: the placement (the one sent, or the one the server picked when none was sent) moves a pod that has
-    # a scratch disk. Nothing was started; detail.placement names the move to consent to.
+    # a scratch disk or folder disks. Nothing was started; detail.placement names the move to consent to.
     "data loss consent required": ("data_loss_consent_required",
                                    "Nothing was started. Starting this pod with the `placement` in this error moves it "
-                                   "to another machine and permanently deletes its scratch disk. Show "
+                                   "to another machine and permanently deletes the files at `scratchDiskPaths`. Show "
                                    "the user that warning for this pod and placement and get separate explicit consent "
                                    "to the loss. Only then call start_pod again with placement set to that `placement`, "
                                    "allow_data_loss=true, confirm=true and the same operation_id. Without that consent "
@@ -292,7 +292,7 @@ _CONFLICT_CODES = {
                                 "move to another machine. "
                                 "Tell the user why and ask whether to move it. Only if they agree, call update_pod again "
                                 "with allow_node_migration=true, confirm=true and the same operation_id; its preview "
-                                "says whether the move deletes a scratch disk and needs separate consent "
+                                "says which files the move deletes and whether it needs separate consent "
                                 "(allow_data_loss=true). Otherwise suggest a smaller change."),
     # update_pod: attached local storage keeps the pod on its machine, and that machine can't fit the edit.
     "cannot change resources": ("cannot_change_resources",
@@ -351,9 +351,9 @@ NEXT_STEP_LISTING_REFUSED = ("Nothing was changed. Tell the user the reason in t
 
 # update_pod's own data-loss refusal carries no placement (start_pod's does): the move would come from
 # allow_node_migration.
-_DATA_LOSS_EDIT_STEP = ("Nothing was changed. If this edit moves the pod to another machine (allow_node_migration), its "
-                        "scratch disk is permanently deleted. Show the user that warning for this pod and "
-                        "get separate explicit consent to the loss. Only then call update_pod again with the same "
+_DATA_LOSS_EDIT_STEP = ("Nothing was changed. If this edit moves the pod to another machine (allow_node_migration), "
+                        "the files at `scratchDiskPaths` are permanently deleted. Show the user that warning for "
+                        "this pod and get separate explicit consent to the loss. Only then call update_pod again with the same "
                         "arguments plus allow_data_loss=true, confirm=true and the same operation_id. Without that "
                         "consent, call it without allow_node_migration instead.")
 
