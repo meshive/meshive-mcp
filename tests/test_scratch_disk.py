@@ -255,10 +255,70 @@ async def test_data_loss_refusal_passes_the_scratch_disk_paths_on(mcp_client, fa
     body = _payload(await mcp_client.call_tool("start_pod", {"pod": "pod-2", "confirm": True,
                                                              "operation_id": "start-move-0001"}))
     assert body["code"] == "data_loss_consent_required" and body["message"] == message
-    assert body["scratchDiskPaths"] == ["/workspace"] and "scratch disk" in body["next_step"]
+    assert body["scratchDiskPaths"] == ["/workspace"] and "the files at `scratchDiskPaths`" in body["next_step"]
     assert "unpreserved" not in body["next_step"]
 
 
 async def test_watched_folders_says_what_nested_volume_means(mcp_client):
     desc = {t.name: t.description for t in (await mcp_client.list_tools()).tools}["watched_folders"]
     assert "nested_volume = overlaps your volume" in desc
+
+
+# --- Folder disks: the disks Meshive made for a template's folders (outputs, models…) -------------------------
+
+COMFY = [f"/workspace/ComfyUI/{d}" for d in ("input", "models/loras", "models/vae", "output")]
+
+
+def _folders(paths, **fields):
+    return {"pod_fields": {"folderDisks": paths, **fields}}
+
+
+@pytest.mark.parametrize("tool,args", [("start_pod", {"pod": "pod-2", "placement": "any_node"}),
+                                       ("update_pod", {"pod": POD, "gpu_count": 4, "allow_node_migration": True})])
+@pytest.mark.parametrize("scratch,folders,said", [
+    (SCRATCH, ["/outputs"], "the files at /outputs."),
+    ([], ["/inputs", "/outputs"], "the files at /inputs and /outputs."),
+    ([], COMFY, "the files at /workspace/ComfyUI/output and 3 other folders."),
+    ([], COMFY[:3], "the files at /workspace/ComfyUI/input, /workspace/ComfyUI/models/loras and /workspace/ComfyUI/models/vae."),
+])
+async def test_a_move_names_the_folders_it_deletes(mcp_client, fake, with_key, tool, args, scratch, folders, said):
+    """A move deletes the template's folder disks too. Consent sent without naming them would delete them unsaid: the
+    server asks nothing once allow_data_loss is true."""
+    fake["setup"] = _setup(scratch_disks=scratch, unpreserved_workspace=bool(scratch), **_folders(folders))
+    blocked = _payload(await mcp_client.call_tool(tool, {**args, "confirm": True, "operation_id": "folder-move-01"}))
+    moved = {"code": "move_deletes_folders", "message": f"Moving this pod deletes {said}"}
+    assert blocked["confirmed"] is False and blocked["requires_data_loss_consent"] is True
+    assert blocked["warnings"] == ([MOVE] if scratch else []) + [moved]
+    assert blocked["data_loss_warning"] == " ".join(w["message"] for w in blocked["warnings"])
+    assert blocked["folders_deleted"] == folders
+    assert blocked["question"].endswith(f" {moved['message']}{CONSENT}")
+    assert not [c for c in fake["last"].calls if c[0] == tool]
+    done = _payload(await mcp_client.call_tool(tool, {**args, "confirm": True, "operation_id": "folder-move-01",
+                                                      "allow_data_loss": True}))
+    assert "warnings" not in done and [c for c in fake["last"].calls if c[0] == tool]
+
+
+async def test_folders_do_not_hide_an_unlisted_scratch_disk(mcp_client, fake, with_key):
+    fake["setup"] = _setup(scratch_disks=[], unpreserved_workspace=True, **_folders(["/outputs"]))
+    prev = _payload(await mcp_client.call_tool("start_pod", {"pod": "pod-2", "placement": "any_node"}))
+    assert [w["message"] for w in prev["warnings"]] == ["Moving this pod deletes its scratch disk and its files.",
+                                                        "Moving this pod deletes the files at /outputs."]
+
+
+async def test_folders_are_not_mentioned_when_the_pod_stays(mcp_client, fake, with_key):
+    fake["setup"] = _setup(scratch_disks=[], unpreserved_workspace=False, **_folders(["/outputs"]))
+    staying = _payload(await mcp_client.call_tool("start_pod", {"pod": "pod-2", "placement": "same_node"}))
+    edited = _payload(await mcp_client.call_tool("update_pod", {"pod": POD, "gpu_count": 2}))
+    # An edit of a stopped pod is only saved: the pod doesn't move, and the server asks for no consent.
+    fake["setup"] = _setup(scratch_disks=[], unpreserved_workspace=False, **_folders(["/outputs"], status="stopped"))
+    stopped = _payload(await mcp_client.call_tool("update_pod", {"pod": POD, "gpu_count": 4,
+                                                                 "allow_node_migration": True}))
+    # ... also when the edit itself deletes the stopped pod's only scratch disk.
+    fake["setup"] = _setup(scratch_disks=SCRATCH, unpreserved_workspace=True, estimate_warnings=[DELETES],
+                           **_folders(["/outputs"], status="stopped"))
+    saved = _payload(await mcp_client.call_tool("update_pod", {"pod": POD, "gpu_count": 4, "confirm": True,
+                                                               "allow_node_migration": True,
+                                                               "operation_id": "stopped-edit-01"}))
+    assert saved["accepted"] is True
+    for answer in (staying, edited, stopped):
+        assert "warnings" not in answer and not answer.get("requires_data_loss_consent")

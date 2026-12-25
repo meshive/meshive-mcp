@@ -3,6 +3,17 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
+## Unreleased
+
+### Fixed
+
+- **A move says which folders it deletes.** Moving a pod to another machine (`start_pod` with `any_node` or
+  `wait_any_node`, `update_pod` with `allow_node_migration`) also deletes the folders its template keeps on their own
+  disks, such as `/outputs` or ComfyUI's models. The previews named only the scratch disk, so a user could agree to a
+  move without hearing about those folders. A new `move_deletes_folders` warning says so (past three folders it names
+  the output ones and counts the rest) and `folders_deleted` lists them all. A pod that has only folders needs
+  `allow_data_loss=true` in the preview too, as the API already asks.
+
 ## v1.20.1
 
 Needs `meshive` 1.18 or later.
