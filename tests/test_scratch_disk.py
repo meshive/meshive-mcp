@@ -7,6 +7,8 @@ import pytest
 from meshive.exceptions import ConflictError, MeshiveAPIError
 from meshive.models import Pod
 
+from meshive_mcp.serialize import to_dict
+
 pytestmark = pytest.mark.anyio
 # The warnings work with any SDK (they are read from the server's answer); the scratch disk fields need one that
 # reads them.
@@ -322,3 +324,87 @@ async def test_folders_are_not_mentioned_when_the_pod_stays(mcp_client, fake, wi
     assert saved["accepted"] is True
     for answer in (staying, edited, stopped):
         assert "warnings" not in answer and not answer.get("requires_data_loss_consent")
+
+
+async def test_pods_and_previews_list_the_folder_disks(mcp_client, fake, with_key):
+    """A pod with folder disks only has no scratch disk and nothing unpreserved; without its folders the answer reads
+    as if a move deleted nothing."""
+    fake["setup"] = _setup(scratch_disks=[], unpreserved_workspace=False, **_folders(COMFY))
+    assert _payload(await mcp_client.call_tool("pods", {"pod": POD}))["pod"]["folder_disks"] == COMFY
+    preview = _payload(await mcp_client.call_tool("start_pod", {"pod": "pod-2"}))
+    assert preview["pod"]["folder_disks"] == COMFY
+    # A server that doesn't send them: no key, because an empty list would say there are none.
+    fake["setup"] = _setup(scratch_disks=[], unpreserved_workspace=False)
+    assert "folder_disks" not in _payload(await mcp_client.call_tool("pods", {"pod": POD}))["pod"]
+
+
+@pytest.mark.parametrize("parsed,sent,shown", [
+    (["/outputs"], ["/outputs"], ["/outputs"]),     # an SDK that reads them
+    (None, ["/outputs"], ["/outputs"]),             # one that has the field but was given only the raw answer
+    (None, [], []),
+    (None, None, None),                             # a server that doesn't send them
+])
+def test_folder_disks_with_an_sdk_that_has_the_field(parsed, sent, shown):
+    newer = dataclasses.make_dataclass("Pod", [("folder_disks", "list[str] | None", None)], bases=(Pod,))
+    pod = newer.from_dict({"podName": POD, **({} if sent is None else {"folderDisks": sent})})
+    pod.folder_disks = parsed
+    assert to_dict(pod).get("folder_disks", None) == shown
+    assert ("folder_disks" in to_dict(pod)) is (shown is not None)
+
+
+@pytest.mark.parametrize("placement", ["any_node", "wait_any_node"])
+async def test_a_started_move_names_what_it_deletes(mcp_client, fake, with_key, placement):
+    """A confirmed call can come without a preview, so its answer names the paths too."""
+    fake["setup"] = _setup(scratch_disks=SCRATCH, unpreserved_workspace=True, **_folders(["/outputs"]))
+    done = _payload(await mcp_client.call_tool("start_pod", {
+        "pod": "pod-2", "placement": placement, "confirm": True, "allow_data_loss": True,
+        "operation_id": "started-move-01"}))
+    assert done["deleted_if_moved"] == ["/workspace", "/outputs"]
+    assert done["next_step"].endswith(" If the pod starts on another machine, the files at the paths in "
+                                      "`deleted_if_moved` are deleted; tell the user.")
+
+
+async def test_an_edit_that_may_move_the_pod_names_what_that_deletes(mcp_client, fake, with_key):
+    args = {"pod": POD, "gpu_count": 4, "allow_node_migration": True, "allow_data_loss": True, "confirm": True,
+            "operation_id": "edited-move-01"}
+    fake["setup"] = _setup(scratch_disks=SCRATCH, unpreserved_workspace=True, **_folders(["/outputs"]))
+    done = _payload(await mcp_client.call_tool("update_pod", args))
+    assert done["deleted_if_moved"] == ["/workspace", "/outputs"]
+    assert " If the edit moves the pod to another machine, the files at the paths in `deleted_if_moved` are deleted; " \
+           "tell the user." in done["next_step"]
+    # A pod that failed isn't restarted by the edit but can move; only a stopped or waiting one stays where it is.
+    fake["setup"] = _setup(scratch_disks=[], unpreserved_workspace=False, pod_running=False,
+                           **_folders(["/outputs"], status="error"))
+    assert _payload(await mcp_client.call_tool("update_pod", args))["deleted_if_moved"] == ["/outputs"]
+    # The edit itself deletes the scratch disk, moved or not: only the folders depend on the move.
+    fake["setup"] = _setup(scratch_disks=SCRATCH, unpreserved_workspace=True, estimate_warnings=[DELETES],
+                           **_folders(["/outputs"]))
+    assert _payload(await mcp_client.call_tool("update_pod", args))["deleted_if_moved"] == ["/outputs"]
+
+
+async def test_nothing_is_said_about_a_move_that_deletes_nothing(mcp_client, fake, with_key):
+    both = {"confirm": True, "allow_data_loss": True, "operation_id": "no-move-0001"}
+    edit = ("update_pod", {"pod": POD, "gpu_count": 4, "allow_node_migration": True, **both})
+    at_risk = {"scratch_disks": SCRATCH, "unpreserved_workspace": True}
+    for (tool, args), attrs in [
+        (("start_pod", {"pod": "pod-2", "placement": "same_node", **both}), {**at_risk, **_folders(["/outputs"])}),
+        (("start_pod", {"pod": "pod-2", "placement": "any_node", **both}),
+         {"scratch_disks": [], "unpreserved_workspace": False, **_folders([])}),
+        (edit, {"scratch_disks": [], "unpreserved_workspace": False, **_folders([])}),
+        # Only saved, or only renamed: the pod doesn't move.
+        (edit, {**at_risk, "pod_running": False, **_folders(["/outputs"], status="stopped")}),
+        (("update_pod", {"pod": POD, "name": "new", "allow_node_migration": True, **both}),
+         {**at_risk, **_folders(["/outputs"])}),
+    ]:
+        fake["setup"] = _setup(**attrs)
+        done = _payload(await mcp_client.call_tool(tool, args))
+        assert done["accepted"] is True and "deleted_if_moved" not in done
+        assert "another machine" not in done["next_step"]
+
+
+async def test_descriptions_say_what_a_move_deletes(mcp_client):
+    tools = {t.name: t for t in (await mcp_client.list_tools()).tools}
+    assert "`folder_disks`" in tools["pods"].description
+    for name in ("estimate_pod", "create_pod", "update_pod"):
+        assert ("a reclaimed spot pod moves to another machine and loses its scratch disk and template folders"
+                in tools[name].input_schema["properties"]["rental_type"]["description"])

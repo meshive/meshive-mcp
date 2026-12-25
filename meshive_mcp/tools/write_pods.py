@@ -22,7 +22,7 @@ from .. import money
 from ..client import meshive_client
 from ..errors import (auto_stop_error, auto_stop_unavailable, invalid_argument, lock_unavailable,
                       lock_unavailable_reason)
-from ..serialize import to_dict
+from ..serialize import folder_paths, to_dict
 from ..workspace import needs_input, place, resolve, resolve_pod, resolve_storage
 from . import _ports
 from ._common import (CREATE, DESTRUCTIVE, MUTATE, READ_ONLY, REVEAL, bind_pod, call, meshive_tool, preview,
@@ -49,7 +49,8 @@ _NEW_POD_ARG_DOCS = {
     "name": "Display name of the new pod.",
     "gpu_count": "Number of GPUs (default 1); the gpus tool shows the most one pod can get.",
     "gpu_vram_gb": "VRAM of the GPU in GB, as `vram_gb` in the gpus tool.",
-    "rental_type": '"demand" (default) or "spot", the cheaper preemptible tier.',
+    "rental_type": ('"demand" (default) or "spot", the cheaper preemptible tier: a reclaimed spot pod moves to another '
+                    "machine and loses its scratch disk and template folders."),
     "internet_premium": _PREMIUM.format("internet speed"),
     "uptime_premium": _PREMIUM.format("uptime"),
     "cpu_premium": _PREMIUM.format("CPU"),
@@ -529,6 +530,10 @@ def _locks(answer: Any, args: dict[str, Any]) -> _ports.Locks:
 _MOVE_CODES = ("move_deletes_scratch_disk", "move_deletes_folders")
 _WARNING_ORDER = ("deletes_scratch_disk", *_MOVE_CODES, "spot_scratch_erased", "hides_files")
 _MAX_WARNINGS = 5
+# An edit of a pod with one of these statuses is only saved: the pod doesn't move.
+_STAYING_STATUSES = ("stopped", "waiting")
+# After a consented move was accepted. Whether the pod really changes machines isn't known yet.
+_MOVED_NOTE = " If {} another machine, the files at the paths in `deleted_if_moved` are deleted; tell the user."
 
 
 def _clip_path(path: str) -> str:
@@ -560,15 +565,6 @@ def _scratch_paths(pod: Any) -> list[str] | None:
     return [str(d.get("path")) for d in disks if isinstance(d, dict) and d.get("path")]
 
 
-def _folder_paths(pod: Any) -> list[str]:
-    """The template folders (outputs, inputs, models...) on disks Meshive made for the pod; a move deletes them like the
-    scratch disk. [] from a server that doesn't list them."""
-    paths = getattr(pod, "folder_disks", None)
-    if paths is None:
-        paths = (getattr(pod, "raw", None) or {}).get("folderDisks")
-    return [str(path) for path in paths if path] if isinstance(paths, list) else []
-
-
 def _folders_message(paths: list[str]) -> str:
     """ComfyUI has 16 folders: past three, name the ones that hold results and count the rest."""
     named, others = paths, 0
@@ -581,19 +577,32 @@ def _folders_message(paths: list[str]) -> str:
     return f"Moving this pod deletes the files at {said}."
 
 
+def _not_deleted(paths: list[str], already: list[dict[str, str]]) -> list[str]:
+    """The scratch disk paths that `already` doesn't say the edit itself deletes."""
+    deleted = {w["message"] for w in already if w["code"] == "deletes_scratch_disk"}
+    return [path for path in paths
+            if f"Deletes the scratch disk at {_clip_path(path)} and its files." not in deleted]
+
+
+def _deleted_if_moved(pod: Any, already: list[dict[str, str]], folders: list[str]) -> list[str]:
+    """Every path a move deletes, for the answer of an accepted start or edit that may move the pod."""
+    scratch = [] if pod.has_unpreserved_workspace is False else _scratch_paths(pod) or []
+    return _not_deleted(scratch, already) + folders
+
+
 def _move_warnings(pod: Any, already: list[dict[str, str]], folders: list[str]) -> list[dict[str, str]]:
     """What moving the pod deletes: one entry per scratch disk, leaving out a disk that `already` says the edit deletes,
     and one for its `folders`. When the pod has data at risk but the server doesn't list where (an older one), one
     entry says it without a path. [] when the move deletes nothing."""
-    deleted = {w["message"] for w in already if w["code"] == "deletes_scratch_disk"}
     lost = [{"code": "move_deletes_folders", "message": _folders_message(folders)}] if folders else []
     if pod.has_unpreserved_workspace is False:
         return lost
     paths = _scratch_paths(pod)
     if paths is None:
+        deleted = any(w["code"] == "deletes_scratch_disk" for w in already)
         return ([] if deleted else [{"code": "move_deletes_scratch_disk", "message": _move_message(None)}]) + lost
-    return [{"code": "move_deletes_scratch_disk", "message": _move_message(path)} for path in paths
-            if f"Deletes the scratch disk at {_clip_path(path)} and its files." not in deleted] + lost
+    return [{"code": "move_deletes_scratch_disk", "message": _move_message(path)}
+            for path in _not_deleted(paths, already)] + lost
 
 
 def _ordered(warnings: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -925,7 +934,7 @@ def register(server: MCPServer) -> None:
             current = await call(client.get_pod, pod, ws)
             # Both placements that may land on another machine delete the pod's scratch and folder disks (the server
             # asks the same).
-            folders = _folder_paths(current) if choice in _MOVING_PLACEMENTS else []
+            folders = (folder_paths(current) or []) if choice in _MOVING_PLACEMENTS else []
             at_risk = choice in _MOVING_PLACEMENTS and current.has_unpreserved_workspace is not False
             loss = at_risk or bool(folders)
             if not confirm or (loss and not allow_data_loss):
@@ -977,6 +986,10 @@ def register(server: MCPServer) -> None:
                      "Poll the pods tool for the new status.")
         else:
             step += "The start was accepted and runs asynchronously. Poll the pods tool for the new status."
+        moved = _deleted_if_moved(current, [], folders) if loss else []
+        if moved:
+            out["deleted_if_moved"] = moved
+            step += _MOVED_NOTE.format("the pod starts on")
         out["next_step"] = step
         return out
 
@@ -1026,7 +1039,8 @@ def register(server: MCPServer) -> None:
         "pod": POD_ARG_CONFIRM,
         "name": "New display name. Renaming alone doesn't restart the pod.",
         "template_id": "Template name or id (templates tool) to move the pod to.",
-        "rental_type": '"demand" or "spot".',
+        "rental_type": ('"demand" or "spot": a reclaimed spot pod moves to another machine and loses its scratch disk '
+                        "and template folders."),
         "gpu_model": "GPU pods: new GPU model from the gpus tool.",
         "gpu_vram_gb": "GPU pods: VRAM of the GPU in GB, as `vram_gb` in the gpus tool.",
         "gpu_count": "GPU pods: new number of GPUs.",
@@ -1107,7 +1121,7 @@ def register(server: MCPServer) -> None:
             folders: list[str] = []
             if allow_node_migration:
                 current = await call(client.get_pod, pod, ws)
-                folders = [] if current.status in ("stopped", "waiting") else _folder_paths(current)
+                folders = [] if current.status in _STAYING_STATUSES else folder_paths(current) or []
                 loss = current.has_unpreserved_workspace is not False or bool(folders)
             if not confirm or (loss and not allow_data_loss):
                 # The consent flags don't change the estimate; without them the server prices the edit instead of
@@ -1182,6 +1196,11 @@ def register(server: MCPServer) -> None:
                      "shows the current step and why it failed.")
         if remove_input_assets:
             step += _REMOVE_INPUT_ASSETS_DONE_NOTE
+        if current is not None and current.status not in _STAYING_STATUSES:
+            moved = _deleted_if_moved(current, _server_warnings(result.estimate), folders)
+            if moved:
+                out["deleted_if_moved"] = moved
+                step += _MOVED_NOTE.format("the edit moves the pod to")
         out["next_step"] = step + _ports.result_note(locks)
         return out
 

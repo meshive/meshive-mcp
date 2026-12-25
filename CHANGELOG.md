@@ -13,6 +13,15 @@ latest release; self-hosted images are published to Docker Hub as `meshive/meshi
   move without hearing about those folders. A new `move_deletes_folders` warning says so (past three folders it names
   the output ones and counts the rest) and `folders_deleted` lists them all. A pod that has only folders needs
   `allow_data_loss=true` in the preview too, as the API already asks.
+- **`pods` lists the folders a move deletes.** `folder_disks` has the paths of the template's folders on their own disks,
+  next to `scratch_disks`; without it a ComfyUI pod looked as if a move deleted nothing. The key is left out when the
+  server doesn't send it.
+- **An accepted move names what it deletes.** After `allow_data_loss=true`, `start_pod` (`any_node`, `wait_any_node`) and
+  `update_pod` (`allow_node_migration`) return the paths in `deleted_if_moved`, and `next_step` says to tell the user. A
+  confirmed call made without a preview named none.
+- **`rental_type` says what a reclaimed spot pod loses**: it moves to another machine and loses its scratch disk and
+  template folders.
+- The guides from `guides` match the Meshive plugin 0.2.5, which says the same about moves and spot pods.
 
 ## v1.20.1
 
