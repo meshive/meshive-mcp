@@ -177,6 +177,15 @@ def _estimate_scratch_disk(disk: Any, obj: Any) -> Any:
     return disk
 
 
+def folder_paths(pod: Any) -> list[str] | None:
+    """The template folders (outputs, inputs, models...) on disks Meshive made for the pod; a move deletes them like the
+    scratch disk. None from a server that doesn't list them."""
+    paths = getattr(pod, "folder_disks", None)
+    if paths is None:                       # an SDK that doesn't read them yet
+        paths = (getattr(pod, "raw", None) or {}).get("folderDisks")
+    return [str(path) for path in paths if path] if isinstance(paths, list) else None
+
+
 _DISCORD_WEBHOOK_HOSTS = frozenset({"discord.com", "discordapp.com", "ptb.discord.com", "canary.discord.com"})
 # The fixed part of a Slack or Discord webhook URL; everything after it is the secret.
 _SECRET_WEBHOOK_PREFIXES = {"slack": "/services/", "discord": "/api/webhooks/"}
@@ -314,6 +323,12 @@ def to_dict(obj: Any) -> Any:
             out = {k: v for k, v in out.items() if v is not None and not (k == "stopping" and v is False)}
         if cls == "Pod" and out.get("auto_stop", False) is None:
             del out["auto_stop"]
+        # Left out when the server doesn't list them: an empty list would say the pod has none.
+        if cls == "Pod":
+            out.pop("folder_disks", None)
+            folders = folder_paths(obj)
+            if folders is not None:
+                out["folder_disks"] = folders
         return out
     if isinstance(obj, dict):
         return {str(k): to_dict(v) for k, v in obj.items() if k not in _DROP}
