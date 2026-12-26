@@ -24,7 +24,7 @@ from . import spending_limits
 _MODULES = (guides, account, workspaces, pods, storages, gpus, cpus, templates, servings, tasks, assets, buckets, machines,
             hosting, billing, logs, transactions, write_pods, write_endpoints, commands, write_storages,
             write_serverless, feedback)
-# Assets in an existing pod (add_pod_asset, remove_pod_asset).
+# Assets in an existing pod (add_pod_asset, remove_pod_asset, change_pod_assets).
 _MODULES += (pod_assets,)
 # Custom pod templates (save_template, delete_template).
 _MODULES += (write_templates,)

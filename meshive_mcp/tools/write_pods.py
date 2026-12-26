@@ -1098,7 +1098,7 @@ def register(server: MCPServer) -> None:
         If the edit would leave watched folders on no attached storage, it fails with harvest_roots_orphaned and their `paths`; after the user agrees to remove them, pass them as `drop_watched_folders`.
         `enable_folder_saving=true` adds the uploader to an older pod that has none (watched_folders shows editable false with reason no_sidecar), so its folders can be watched; it needs storage on the pod and restarts a running pod once.
         `max_price_per_hour` refuses the edit when the new estimate is above it.
-        `add_input_assets` and `remove_input_assets` (connection_ids from pods include_assets) change the pod's input assets with a restart; add_pod_asset adds one without."""
+        `add_input_assets` and `remove_input_assets` (connection_ids from pods include_assets) change the pod's input assets with a restart; add_pod_asset adds one without, and remove_pod_asset and change_pod_assets take one out or swap it, without where the pod can."""
         changes = _pod_kwargs(name=name, template_id=template_id, rental_type=rental_type, gpu_model=gpu_model,
                               gpu_vram_gb=gpu_vram_gb, gpu_count=gpu_count, vcpu=vcpu, ram_gb=ram_gb,
                               cpu_line=cpu_line, env=env, secret_keys=secret_keys, remove_env=remove_env, ports=ports,

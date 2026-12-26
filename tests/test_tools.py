@@ -68,6 +68,9 @@ WRITE_TOOLS |= {"set_fan_curve"}
 # The monthly spending limit.
 READ_TOOLS |= {"spending_limits"}
 WRITE_TOOLS |= {"set_spending_limit"}
+# Assets out of a pod and others in, as one change.
+WRITE_TOOLS |= {"change_pod_assets"}
+DESTRUCTIVE |= {"change_pod_assets"}
 # Claude Code keeps at most this many characters (UTF-16 code units) of a tool description.
 DESCRIPTION_LIMIT = 4096
 
@@ -84,7 +87,7 @@ def _payload(result):
 async def test_tool_list_and_annotations(mcp_client):
     tools = (await mcp_client.list_tools()).tools
     names = {t.name for t in tools}
-    assert names == READ_TOOLS | WRITE_TOOLS and len(tools) == 102
+    assert names == READ_TOOLS | WRITE_TOOLS and len(tools) == 103
     for t in tools:
         assert t.annotations is not None, t.name
         assert t.annotations.read_only_hint is (t.name in READ_TOOLS), t.name
