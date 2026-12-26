@@ -97,8 +97,9 @@ uses the new settings at its next start. The pod type (GPU/CPU), premiums and im
 variables and ports can't be removed. update_storage renames a volume, grows it (it never shrinks) or sets its usage \
 warning. connect_storage also unlocks encrypted storage until it relocks by itself.
 
-Assets in pods: add_pod_asset adds one to a running or stopped pod without a restart, remove_pod_asset takes it out; \
-update_pod add_input_assets/remove_input_assets changes the pod's configuration and restarts it.
+Assets in pods: add_pod_asset adds one to a running or stopped pod without a restart, remove_pod_asset takes one out \
+and change_pod_assets swaps some in one change. Some removals need restart=true, which stops the pod's programs: ask \
+first.
 
 A pod from an image no template offers needs a custom template: templates with `image` to read it, then \
 save_template.

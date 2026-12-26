@@ -1,10 +1,11 @@
-"""Assets in a pod: pods include_assets, add_pod_asset, remove_pod_asset, update_pod's input-asset arguments and
+"""Assets in a pod: pods include_assets, add_pod_asset, remove_pod_asset, change_pod_assets, update_pod's input-asset arguments and
 detect_model with an Asset Hub asset."""
 import json
 
 import pytest
 from meshive.exceptions import ConflictError, MeshiveAPIError, NotFoundError
-from meshive.models import (Asset, AssetInjection, AssetServeFacts, AttachPlan, PodAssetRemoval, PodAssets)
+from meshive.models import (Asset, AssetInjection, AssetServeFacts, AttachPlan, PodAssetChange, PodAssetRemoval,
+                            PodAssets)
 
 from conftest import FakeMeshive
 
@@ -92,13 +93,25 @@ def pa_fake(monkeypatch):
 
     async def remove_pod_asset(self, pod, ws, connection_id, **kw):
         self._rec("remove_pod_asset", pod, ws, connection_id, **kw)
-        return PodAssetRemoval.from_dict({"connectionId": connection_id, "status": "detaching"})
+        return PodAssetRemoval.from_dict({"connectionId": connection_id, "status": "released", "transactionId": 88}
+                                         if kw.get("restart") else
+                                         {"connectionId": connection_id, "status": "detaching"})
+
+    async def change_pod_assets(self, pod, ws, **kw):
+        self._rec("change_pod_assets", pod, ws, **kw)
+        mode = "restart" if kw["restart"] else "next_start" if state["scheduled"] else "live"
+        return PodAssetChange.from_dict({
+            "mode": mode, "transactionId": 88 if kw["restart"] else None,
+            "removed": [{"connectionId": c, "status": "detaching"} for c in kw["remove"]],
+            "added": [{"connectionId": 30 + i, "status": "requested", "assetExternalId": a["asset"], "role": a["role"],
+                       "targetPath": "/workspace/models/loras"} for i, a in enumerate(kw["add"])]})
 
     async def asset_serve_facts(self, asset_id):
         self._rec("asset_serve_facts", asset_id)
         return AssetServeFacts.from_dict(state["facts"])
 
-    for fn in (get_pod_assets, get_asset, plan_asset_attach, add_pod_asset, remove_pod_asset, asset_serve_facts):
+    for fn in (get_pod_assets, get_asset, plan_asset_attach, add_pod_asset, remove_pod_asset, change_pod_assets,
+               asset_serve_facts):
         monkeypatch.setattr(FakeMeshive, fn.__name__, fn, raising=False)
     return state
 
@@ -256,7 +269,7 @@ async def test_add_names_the_row_it_replaces_and_a_full_slot(mcp_client, fake, w
     pa_fake["assets"]["inputs"] = [_row(11)]
     pa_fake["assets"]["inputSlots"][0]["cardinality"] = "one"
     err = _payload(await mcp_client.call_tool("add_pod_asset", {"pod": POD, "asset": "asset_abc"}))
-    assert err["code"] == "slot_filled" and "remove_pod_asset" in err["next_step"]
+    assert err["code"] == "slot_filled" and "change_pod_assets" in err["next_step"]
 
 
 async def test_retry_copies_the_failed_rows_selection(mcp_client, fake, with_key, pa_fake):
@@ -326,10 +339,18 @@ async def test_remove_previews_each_effect(mcp_client, fake, with_key, pa_fake):
     first = _payload(await mcp_client.call_tool("remove_pod_asset", {"pod": POD, "connection_id": 11}))
     assert first["effect"] == "delete_files" and first["question"].startswith("Delete 'lora-11' (1.0 GiB) from")
     assert "The asset stays in Asset Hub" in first["question"] and first["pod_name"] == POD
+    assert "The pod keeps running" in first["question"] and first["restart"] is False
     failed = _payload(await mcp_client.call_tool("remove_pod_asset", {"pod": POD, "connection_id": 12}))
     assert failed["effect"] == "clear_failed" and "Nothing in the pod changes" in failed["question"]
     pending = _payload(await mcp_client.call_tool("remove_pod_asset", {"pod": POD, "connection_id": 13}))
     assert pending["effect"] == "cancel_download" and pending["question"].startswith("Stop downloading")
+    assert pending["restart"] is False and "restart" not in pending["question"]
+    pending = _payload(await mcp_client.call_tool("remove_pod_asset", {"pod": POD, "connection_id": 13,
+                                                                      "restart": True}))
+    assert pending["restart"] is True and "its running programs stop" in pending["question"]
+    failed = _payload(await mcp_client.call_tool("remove_pod_asset", {"pod": POD, "connection_id": 12,
+                                                                     "restart": True}))
+    assert failed["restart"] is False
     assert not _calls(fake, "remove_pod_asset")
 
     done = _payload(await mcp_client.call_tool("remove_pod_asset", {"pod": POD, "connection_id": 11, "confirm": True,
@@ -339,11 +360,46 @@ async def test_remove_previews_each_effect(mcp_client, fake, with_key, pa_fake):
     assert done["status"] == "detaching" and "poll pods with include_assets" in done["next_step"]
 
 
-async def test_remove_refuses_deploy_rows_busy_rows_and_unknown_ids(mcp_client, fake, with_key, pa_fake):
+async def test_remove_follows_the_rows_removal(mcp_client, fake, with_key, pa_fake):
+    """What the pod was deployed with can go too; the server says how in `removal`."""
+    pa_fake["assets"]["inputs"] = [_row(11, origin="deploy", removal="live"),
+                                   _row(12, origin="deploy", removal="restart", startCommandUses=True),
+                                   _row(13, removal=None), _row(14, removal=None, targetDir=None)]
+
+    async def remove(cid, **kw):
+        return _payload(await mcp_client.call_tool("remove_pod_asset", {"pod": POD, "connection_id": cid, **kw}))
+
+    assert (await remove(11))["effect"] == "delete_files"
+    err = await remove(12)
+    assert err["code"] == "restart_required" and "restart=true" in err["next_step"]
+    assert "Ask the user" in err["next_step"] and not _calls(fake, "remove_pod_asset")
+    body = await remove(12, restart=True)
+    assert body["effect"] == "delete_files_on_restart" and body["restart"] is True
+    assert "restart the pod now? Its running programs stop" in body["question"]
+    assert "start command names the folder of 'lora-12'" in body["question"]
+    assert (await remove(11, restart=True))["effect"] == "delete_files_on_restart"
+    assert (await remove(13))["code"] == "pod_busy"
+    assert (await remove(14))["code"] == "placement_has_no_folder"
+
+    done = await remove(12, restart=True, confirm=True, operation_id=body["operation_id"])
+    assert _calls(fake, "remove_pod_asset")[-1][2] == {"restart": True, "idempotency_key": body["operation_id"]}
+    assert done["transaction_id"] == 88 and "restarts once" in done["next_step"]
+    await remove(11, confirm=True, operation_id=OP)
+    assert _calls(fake, "remove_pod_asset")[-1][2]["restart"] is False
+
+    _pod_status(fake, "stopped")
+    pa_fake["assets"]["inputs"] = [_row(11, origin="deploy", removal="next_start")]
+    body = await remove(11)
+    assert body["effect"] == "delete_files_at_next_start" and "when the pod next starts?" in body["question"]
+    _pod_status(fake, "creating")
+    assert (await remove(11))["code"] == "pod_busy"
+
+
+async def test_remove_on_a_server_that_doesnt_send_removal(mcp_client, fake, with_key, pa_fake):
     pa_fake["assets"]["inputs"] = [_row(11, origin="deploy"), _row(12, connectionStatus="requested"),
                                    _row(13, connectionStatus="pending")]
     err = _payload(await mcp_client.call_tool("remove_pod_asset", {"pod": POD, "connection_id": 11}))
-    assert err["code"] == "part_of_pod_configuration" and "update_pod remove_input_assets" in err["next_step"]
+    assert err["code"] == "part_of_pod_configuration" and "update_pod" in err["next_step"]
     err = _payload(await mcp_client.call_tool("remove_pod_asset", {"pod": POD, "connection_id": 12}))
     assert err["code"] == "placement_busy"
     err = _payload(await mcp_client.call_tool("remove_pod_asset", {"pod": POD, "connection_id": 13}))
@@ -375,6 +431,9 @@ async def test_remove_on_a_deleted_pod_clears_failed_rows_only(mcp_client, fake,
 
 @pytest.mark.parametrize("title,code", [("Placement Not Found", "not_found"), ("Placement Busy", "placement_busy"),
                                         ("Pod Cannot Remove Assets", "pod_cannot_remove_assets"),
+                                        ("Restart Required", "restart_required"),
+                                        ("Folder Needs An Asset", "folder_needs_asset"),
+                                        ("Placement Has No Folder", "placement_has_no_folder"),
                                         ("Part Of Pod Configuration", "part_of_pod_configuration")])
 async def test_remove_reads_the_servers_refusals(mcp_client, fake, with_key, pa_fake, title, code):
     cls = NotFoundError if title == "Placement Not Found" else ConflictError
@@ -382,7 +441,111 @@ async def test_remove_reads_the_servers_refusals(mcp_client, fake, with_key, pa_
         remove_pod_asset=_api_error(cls, 404 if cls is NotFoundError else 409, title))
     err = _payload(await mcp_client.call_tool("remove_pod_asset", {"pod": POD, "connection_id": 11, "confirm": True,
                                                                   "operation_id": OP}))
-    assert err["code"] == code
+    assert err["code"] == code and "MUST reuse this operation_id" not in err["next_step"]
+
+
+async def test_a_restart_that_didnt_start_says_nothing_changed(mcp_client, fake, with_key, pa_fake):
+    fake["setup"] = lambda inst: inst.raise_on.update(
+        remove_pod_asset=_api_error(MeshiveAPIError, 503, "Restart Not Started"),
+        change_pod_assets=_api_error(MeshiveAPIError, 503, "Service Unavailable"))
+    err = _payload(await mcp_client.call_tool("remove_pod_asset", {
+        "pod": POD, "connection_id": 11, "restart": True, "confirm": True, "operation_id": OP}))
+    assert err["code"] == "restart_not_started" and "preview again" in err["next_step"]
+    err = _payload(await mcp_client.call_tool("change_pod_assets", {
+        "pod": POD, "remove": [11], "confirm": True, "operation_id": OP}))
+    assert err["code"] not in ("restart_not_started", "restart_required")       # any other 503 keeps the general reading
+
+
+# --- change_pod_assets ---------------------------------------------------------------------------------------------
+
+_ONE = [{"role": "checkpoint", "path": "/ckpt", "cardinality": "one", "occupied": True},
+        {"role": "loras", "path": "/workspace/models/loras", "cardinality": "many", "occupied": True}]
+
+
+async def test_change_previews_and_sends_both_sides_as_one_request(mcp_client, fake, with_key, pa_fake):
+    pa_fake["assets"] = _assets(inputSlots=_ONE, inputs=[
+        _row(11, role="checkpoint", targetDir="/ckpt", origin="deploy", removal="live")])
+    args = {"pod": POD, "remove": [11, 11], "add": [{"asset": "asset_new", "target_dir": "/ckpt", "paths": ["a/"]}]}
+    body = _payload(await mcp_client.call_tool("change_pod_assets", args))
+    assert body["mode"] == "live" and body["restart"] is False
+    assert [(r["connection_id"], r["effect"]) for r in body["remove"]] == [(11, "delete_files")]
+    [added] = body["add"]
+    assert (added["role"], added["target_dir"], added["selected_file_count"]) == ("checkpoint", "/ckpt", 3)
+    assert body["question"].startswith("Take out 'lora-11' (1.0 GiB) and add 'my-lora' (300 bytes) at /ckpt in pod")
+    assert "The pod keeps running" in body["question"]
+    assert "now $0.004/hour" in body["question"] and not _calls(fake, "change_pod_assets")
+
+    done = _payload(await mcp_client.call_tool("change_pod_assets", {**args, "confirm": True,
+                                                                    "operation_id": body["operation_id"]}))
+    _, sent, kw = _calls(fake, "change_pod_assets")[-1]
+    assert sent == (POD, WS) and kw == {
+        "remove": [11], "restart": False, "idempotency_key": body["operation_id"],
+        "add": [{"asset": "asset_new", "target_dir": "/ckpt", "paths": ["a/"], "role": "checkpoint"}]}
+    assert done["removed"] == [{"connection_id": 11, "status": "detaching"}] and done["added"][0]["connection_id"] == 30
+    assert "nothing restarts" in done["next_step"] and "active again couldn't be removed" in done["next_step"]
+
+
+async def test_change_with_a_restart_asks_for_it_first(mcp_client, fake, with_key, pa_fake):
+    pa_fake["assets"]["inputs"] = [_row(11, removal="live"), _row(12, origin="deploy", removal="restart")]
+    args = {"pod": POD, "remove": [11, 12]}
+    err = _payload(await mcp_client.call_tool("change_pod_assets", args))
+    assert err["code"] == "restart_required" and err["connection_id"] == 12
+    body = _payload(await mcp_client.call_tool("change_pod_assets", {**args, "restart": True}))
+    assert body["mode"] == "restart" and "Its running programs stop" in body["question"]
+    done = _payload(await mcp_client.call_tool("change_pod_assets", {**args, "restart": True, "confirm": True,
+                                                                    "operation_id": OP}))
+    assert done["transaction_id"] == 88 and "restarts once" in done["next_step"]
+
+
+async def test_change_of_a_stopped_pod_waits_for_its_start(mcp_client, fake, with_key, pa_fake):
+    _pod_status(fake, "stopped")
+    pa_fake["scheduled"] = True
+    pa_fake["assets"]["inputs"] = [_row(11, removal="next_start")]
+    args = {"pod": POD, "remove": [11], "add": [{"asset": "asset_new", "role": "loras"}]}
+    body = _payload(await mcp_client.call_tool("change_pod_assets", args))
+    assert body["mode"] == "next_start" and "when it next starts?" in body["question"]
+    done = _payload(await mcp_client.call_tool("change_pod_assets", {**args, "confirm": True, "operation_id": OP}))
+    assert done["mode"] == "next_start" and "next time the pod starts" in done["next_step"]
+
+
+async def test_change_refusals(mcp_client, fake, with_key, pa_fake):
+    async def change(**kw):
+        return _payload(await mcp_client.call_tool("change_pod_assets", {"pod": POD, **kw}))
+
+    assert (await change())["code"] == "invalid_argument"
+    assert "include_paths" in (await change(add=[{"asset": "asset_x", "include_paths": ["a"]}]))["message"]
+    assert (await change(add=[{"role": "loras"}]))["code"] == "invalid_argument"
+    assert (await change(remove=[99]))["code"] == "not_found"
+    # The only place of a slot is free only when its own asset leaves.
+    pa_fake["assets"] = _assets(inputSlots=_ONE, inputs=[_row(11, role="checkpoint", targetDir="/ckpt", removal="live"),
+                                                         _row(12, removal="live")])
+    err = await change(remove=[12], add=[{"asset": "asset_new", "role": "checkpoint"}])
+    assert err["code"] == "slot_filled" and "change_pod_assets" in err["next_step"]
+    assert (await change(add=[{"asset": "asset_new"}]))["code"] == "role_required"
+    pa_fake["assets"]["receivesAssetsWhileRunning"] = False
+    assert (await change(remove=[11], add=[{"asset": "asset_new", "role": "checkpoint"}])
+            )["code"] == "pod_cannot_receive_assets"
+    assert (await change(remove=[11]))["mode"] == "live"
+    # A failed row holds no place, so taking it out frees none; two assets can't share a slot for one.
+    pa_fake["assets"]["receivesAssetsWhileRunning"] = True
+    pa_fake["assets"]["inputs"].append(_row(13, role="checkpoint", targetDir="/ckpt", connectionStatus="failed"))
+    assert (await change(remove=[13], add=[{"asset": "asset_new", "role": "checkpoint"}]))["code"] == "slot_filled"
+    err = await change(remove=[11], add=[{"asset": "asset_a", "role": "checkpoint"},
+                                         {"asset": "asset_b", "role": "checkpoint"}])
+    assert err["code"] == "invalid_argument" and "takes one asset" in err["message"]
+    assert not _calls(fake, "change_pod_assets")
+
+
+async def test_a_restart_isnt_offered_when_the_server_would_refuse_it(mcp_client, fake, with_key, pa_fake):
+    args = {"pod": POD, "remove": [11], "add": [{"asset": "asset_new", "role": "loras"}], "restart": True}
+    pa_fake["assets"]["inputs"] = [_row(11, removal="restart"), _row(12, connectionStatus="pending")]
+    err = _payload(await mcp_client.call_tool("change_pod_assets", args))
+    assert err["code"] == "placement_busy" and err["connection_id"] == 12
+    pa_fake["assets"]["inputs"].pop()
+    pa_fake["assets"]["receivesAssetsOnStart"] = False
+    assert _payload(await mcp_client.call_tool("change_pod_assets", args))["code"] == "pod_cannot_receive_assets"
+    body = _payload(await mcp_client.call_tool("change_pod_assets", {**args, "add": None}))
+    assert body["mode"] == "restart"
 
 
 # --- update_pod input assets ---------------------------------------------------------------------------------------
@@ -418,7 +581,8 @@ async def test_update_pod_and_add_pod_asset_descriptions_point_at_each_other(mcp
     tools = {t.name: t for t in (await mcp_client.list_tools()).tools}
     assert "add_pod_asset adds one without" in tools["update_pod"].description
     assert "update_pod add_input_assets" in tools["add_pod_asset"].description
-    assert "update_pod remove_input_assets" in tools["remove_pod_asset"].description
+    assert "change_pod_assets" in tools["remove_pod_asset"].description
+    assert "remove_pod_asset" in tools["change_pod_assets"].description
     props = tools["update_pod"].input_schema["properties"]
     assert {"add_input_assets", "remove_input_assets"} <= set(props)
     assert "an external port in `ports`" in props["lock_public_ports"]["description"]
@@ -494,7 +658,7 @@ async def test_placed_elsewhere_doesnt_send_the_agent_to_update_pod_first(mcp_cl
                                                                 "target_dir": "/workspace/models/loras/b",
                                                                 "confirm": True, "operation_id": OP}))
     assert body["code"] == "placed_elsewhere" and "without target_dir" in body["next_step"]
-    assert body["next_step"].index("remove_pod_asset") < body["next_step"].index("update_pod")
+    assert "remove_pod_asset" in body["next_step"] and "update_pod" not in body["next_step"]
 
 
 # --- E2E findings: an asset that isn't a model, what removing an input asset does, small sizes ------------------------
@@ -517,11 +681,11 @@ async def test_removing_an_input_asset_doesnt_promise_its_files_are_gone(mcp_cli
     assert "may leave its files" not in plain["question"]
 
 
-async def test_remove_pod_asset_description_says_how_configuration_rows_are_removed(mcp_client):
+async def test_remove_pod_asset_description_says_what_needs_a_restart(mcp_client):
     tools = {t.name: t for t in (await mcp_client.list_tools()).tools}
     desc = " ".join(tools["remove_pod_asset"].description.split())
-    assert "Rows with `origin` deploy are part of the pod's configuration" in desc
-    assert "update_pod remove_input_assets" in desc and "`effect`" in desc
+    assert "one the pod was deployed with or one added later" in desc
+    assert "pass restart=true only after the user agreed" in desc and "`effect`" in desc
 
 
 @pytest.mark.parametrize("size,text", [(1412, "1.4 KiB"), (300, "300 bytes"), (5 * 2 ** 20, "5 MiB"),

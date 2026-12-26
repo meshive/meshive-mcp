@@ -112,6 +112,8 @@ CASES = (
     write("export_asset", "export_asset", ADMIN, "copy an asset to a connected bucket", asset=ASSET, bucket=7, **YES),
     write("add_pod_asset", "add_pod_asset", ADMIN, "attach an asset", workspace=WS, pod=POD, asset=ASSET, **YES),
     write("remove_pod_asset", "remove_pod_asset", ADMIN, "detach an asset", workspace=WS, pod=POD, connection_id=12, **YES),
+    write("change_pod_assets", "change_pod_assets", ADMIN, "swap one asset for another", workspace=WS, pod=POD, remove=[12],
+          add=[{"asset": ASSET, "role": "loras"}], **YES),
     read("access_keys", "list_access_keys", MEMBER, delivery="metadata", **PORT),
     write("run_command", "run_command", ADMIN, "execute one pod command", recorded=False, workspace=WS, pod=POD, command="pwd"),
     read("command_status", "get_command_run", ADMIN, scope="read write", workspace=WS, pod=POD, run_id="run_0123456789ab"),

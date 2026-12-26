@@ -5,6 +5,27 @@ latest release; self-hosted images are published to Docker Hub as `meshive/meshi
 
 ## Unreleased
 
+Needs `meshive` 1.19 or later.
+
+### Added
+
+- **`change_pod_assets` takes assets out of a pod and puts others in as one change**: swapping a model, changing a whole
+  model set, or replacing the last asset of a folder the template needs. All of it is accepted, or none of it, with at
+  most one restart. The preview lists what goes, what comes, where, and the input volume's price.
+- **`remove_pod_asset` removes what the pod was deployed with**, not only assets added later, and works on a stopped
+  pod. `pods` with `include_assets` shows how an active one can go in `removal` (`live`, `restart`, `next_start`, null
+  when it can't now), and the preview's `effect` says when the files are deleted.
+- **A restart is asked for, never assumed.** When a removal needs one, the answer is `restart_required` and the agent asks
+  the user before it passes `restart=true`. The question says that the pod's running programs stop, and warns when the
+  pod's start command names the asset's folder.
+- New answers: `folder_needs_asset` (replace it with `change_pod_assets`), `restart_not_started` (nothing changed) and
+  `placement_has_no_folder`.
+
+### Changed
+
+- `slot_filled` points at `change_pod_assets`, and `part_of_pod_configuration` is left for the few changes only
+  `update_pod` can make.
+
 ### Fixed
 
 - **A move says which folders it deletes.** Moving a pod to another machine (`start_pod` with `any_node` or

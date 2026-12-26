@@ -66,6 +66,9 @@ _OWN_RETRY_ADVICE_CODES |= {"pod_not_running", "pod_cannot_receive_assets", "pod
                             "part_of_pod_configuration", "slot_filled", "placement_busy", "asset_usage_blocked",
                             "input_asset_not_found", "placement_conflict", "asset_unavailable",
                             "asset_config_conflict"}
+# Taking an asset out of a pod: one that needs a restart, the last asset of a folder the template needs, a restart that
+# didn't start (nothing changed) and a row without a recorded folder each say what to do instead of calling again.
+_OWN_RETRY_ADVICE_CODES |= {"restart_required", "folder_needs_asset", "restart_not_started", "placement_has_no_folder"}
 # An asset list filter the API server doesn't apply yet: listing again with it gives the same unfiltered answer.
 _OWN_RETRY_ADVICE_CODES |= {"filter_not_supported"}
 # Messages to hosts, images and custom templates: a host the workspace can't reach, an image that can't be read or a
@@ -120,8 +123,8 @@ _WRITES = {"create_pod", "stop_pod", "start_pod", "restart_pod", "delete_pod", "
            "update_asset", "delete_asset", "delete_asset_files"}
 # Copying an asset out of Meshive storage, and making catalog files assets.
 _WRITES |= {"export_asset", "upload_asset_to_hf", "import_open_assets"}
-# Adding an asset to a pod without a restart, and taking one out.
-_WRITES |= {"add_pod_asset", "remove_pod_asset"}
+# Adding an asset to a pod, taking one out, and both in one change.
+_WRITES |= {"add_pod_asset", "remove_pod_asset", "change_pod_assets"}
 # Writing from a workspace to a host and marking the host's replies read, and saving or deleting a custom template.
 _WRITES |= {"message_host", "mark_workspace_messages_read", "create_template", "update_template", "delete_template"}
 # Deleting finished tasks, and stopping a task's output upload.

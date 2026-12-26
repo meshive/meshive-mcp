@@ -693,11 +693,18 @@ def asset_write_error(exc: BaseException | None) -> ToolError | None:
     return tool_error(code, exc.message or exc.title, next_step, **_detail_extras(exc))
 
 
-# --- Assets in a pod (add_pod_asset, remove_pod_asset) ---
+# --- Assets in a pod (add_pod_asset, remove_pod_asset, change_pod_assets) ---
 # Told apart by detail.title, for these two tools only: "Pod Not Running" or "Asset Not Available" mean something else
 # on other routes.
 NEXT_STEP_POD_CONFIGURATION = ("It is part of the pod's configuration: change or remove it with update_pod "
                                "(add_input_assets / remove_input_assets), which restarts the pod. Ask the user first.")
+NEXT_STEP_RESTART_REQUIRED = ("Nothing was changed. Ask the user whether to restart the pod now, which stops its running "
+                              "programs. If they agree, preview again with restart=true. Otherwise the asset can be "
+                              "removed once the pod is stopped.")
+NEXT_STEP_PLACEMENT_NO_FOLDER = ("Nothing was changed: where its files are isn't recorded. Ask the user whether to use "
+                                 "update_pod remove_input_assets, which restarts the pod.")
+NEXT_STEP_SLOT_FILLED = ("The slot takes one asset. Ask the user whether to replace the current one: change_pod_assets "
+                         "with its connection_id in `remove` and the new asset in `add`.")
 NEXT_STEP_NO_INPUT_SLOT = ("Pick a role from the pod's `input_slots` (pods with include_assets). To place the asset "
                            "elsewhere, ask the user whether to use update_pod add_input_assets, which restarts the pod.")
 NEXT_STEP_INVALID_TARGET_DIR = "Use the slot path or one folder directly inside it."
@@ -710,10 +717,10 @@ _PLACEMENT_CONFLICT = ("The placement collides with something in the pod (the me
                        "target_dir or other files, then preview again.")
 _POD_ASSET_CODES = {
     "pod not running": ("pod_not_running",
-                        "The pod isn't running, so nothing was changed. If it is stopped, ask the user whether to "
-                        "start it (start_pod) and call again, or to use update_pod add_input_assets / "
-                        "remove_input_assets, which changes the pod's configuration with a restart. If it is deleted "
-                        "(pods shows it terminated), its files are gone with it: don't retry."),
+                        "The pod can't be changed in its current state, so nothing was changed. If it is starting or "
+                        "stopping, wait until the pods tool shows it running or stopped, then preview again. If it is "
+                        "stopped, ask the user whether to start it (start_pod) and call again. If it is deleted (pods "
+                        "shows it terminated), its files are gone with it: don't retry."),
     # A server without scheduled linked assets refuses a linked asset for a stopped pod's next start.
     "pod must be running": ("pod_not_running",
                             "This Meshive server keeps a linked asset (Hugging Face, CivitAI or a URL) only for a "
@@ -750,12 +757,20 @@ _POD_ASSET_CODES = {
     "already placed elsewhere": ("placed_elsewhere",
                                  "Nothing was changed. The asset is already placed for this role in another folder "
                                  "(the message names it). To change its files, call again without target_dir (or with "
-                                 "that folder). To move it, ask the user whether to remove it first with "
-                                 "remove_pod_asset (for an `origin` deploy row, update_pod remove_input_assets, which "
-                                 "restarts the pod)."),
+                                 "that folder). To move it, ask the user whether to take it out first with "
+                                 "remove_pod_asset."),
     "part of pod configuration": ("part_of_pod_configuration", NEXT_STEP_POD_CONFIGURATION),
-    "slot already filled": ("slot_filled", "The slot takes one asset. Ask the user whether to remove the current one "
-                                           "(remove_pod_asset) first."),
+    "restart required": ("restart_required", NEXT_STEP_RESTART_REQUIRED),
+    "folder needs an asset": ("folder_needs_asset",
+                              "Nothing was changed. The pod's template needs an asset in that folder, so its last one can "
+                              "be replaced but not removed. Ask the user which asset to use instead, then use "
+                              "change_pod_assets with `remove` and `add` in one call."),
+    "restart not started": ("restart_not_started", "The pod wasn't restarted and its assets are as they were. Wait a "
+                                                   "minute, then preview again and confirm with the new preview's "
+                                                   "operation_id."),
+    "placement has no folder": ("placement_has_no_folder", NEXT_STEP_PLACEMENT_NO_FOLDER),
+    "asset added twice": ("invalid_argument", "List each asset once per role, with every path it needs in `paths`."),
+    "slot already filled": ("slot_filled", NEXT_STEP_SLOT_FILLED),
     "overlaps a watched folder": ("placement_conflict", _PLACEMENT_CONFLICT),
     "input assets collide": ("placement_conflict", _PLACEMENT_CONFLICT),
     "selection cannot be verified": ("placement_conflict", _PLACEMENT_CONFLICT),
@@ -770,8 +785,8 @@ _POD_ASSET_CODES = {
 
 
 def pod_asset_error(exc: BaseException | None) -> ToolError | None:
-    """add_pod_asset's and remove_pod_asset's own reading of a server refusal, or None to keep the general one."""
-    if not isinstance(exc, MeshiveAPIError) or exc.status_code not in (400, 403, 404, 409, 422):
+    """The pod asset tools' own reading of a server refusal, or None to keep the general one."""
+    if not isinstance(exc, MeshiveAPIError) or exc.status_code not in (400, 403, 404, 409, 422, 503):
         return None
     found = _POD_ASSET_CODES.get((exc.title or "").strip().lower())
     if found is None:
