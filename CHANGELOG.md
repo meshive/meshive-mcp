@@ -23,6 +23,8 @@ Needs `meshive` 1.19 or later.
 
 ### Changed
 
+- **A task can run for 15 minutes to 48 hours.** `max_duration` of `estimate_task` and `submit_task` takes 900 to 172800
+  seconds, where it took 3600 to 86400. The default is still 3600.
 - `slot_filled` points at `change_pod_assets`, and `part_of_pod_configuration` is left for the few changes only
   `update_pod` can make.
 
