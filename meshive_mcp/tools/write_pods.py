@@ -419,6 +419,45 @@ def _and(items: list[str]) -> str:
     return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
 
 
+def _outside_folders(watched: Any) -> dict[str, Any]:
+    """What the server says about saving folders outside the pod's storage; {} when it doesn't say."""
+    outside = watched.raw.get("outsideFolders")
+    return outside if isinstance(outside, dict) else {}
+
+
+def _new_folder_disk_note(watched: Any, paths: list[str]) -> str:
+    """For the set_watched_folders preview: the billed disk the pod gets when a folder in `paths` is outside its
+    storage. "" when saving them makes no disk: the pod has one that keeps such folders, or its machine can't add one.
+    The server doesn't say beforehand whether a new folder is outside, hence the "if"."""
+    outside = _outside_folders(watched)
+    disk = outside.get("folderDisk")
+    on_storage = {root.get("path") for root in watched.raw.get("roots") or [] if root.get("outsideStorage") is False}
+    paths = [path for path in paths if path not in on_storage]
+    if (not paths or not isinstance(disk, dict) or disk.get("exists") is not False
+            or outside.get("keptOnStop") is not False):
+        return ""
+    return (f" If {' or '.join(paths)} is outside the pod's storage, the pod also gets a new scratch disk, which keeps "
+            f"the folder's files when the pod stops. The disk starts at {disk['sizeGib']:g} GiB, grows with the files "
+            f"and costs {money.per_gib(disk['pricePerGibMonth'])} per GiB per month, also while the pod is stopped.")
+
+
+def _removed_folders_note(watched: Any, kept: list[str]) -> str:
+    """What stays, and stays billed, when set_watched_folders drops folders outside the pod's storage (the ones not in
+    `kept`). "" when it drops none, or when the pod has no disk their files could have been copied to."""
+    outside = _outside_folders(watched)
+    disk = outside.get("folderDisk")
+    removed = [root["path"] for root in watched.raw.get("roots") or []
+               if root.get("outsideStorage") is True and root["path"] not in kept]
+    if not removed or not (outside.get("keptOnStop") or isinstance(disk, dict) and disk.get("exists")):
+        return ""
+    note = (f" Removing {_and(removed)} only stops uploads: files already copied to the pod's scratch disk stay there, "
+            "and the disk stays billed while it holds them.")
+    if outside.get("canErase"):
+        note += (" Only the console can delete them: add the folder again under Folders to save on the pod's Data flow "
+                 "tab and save, then remove it there and choose Remove and delete files.")
+    return note
+
+
 def _deleted_storage_note(pod: Any, delete_local_storages: list[str]) -> tuple[str, str]:
     """For the delete_pod preview: the end of the question (which local volumes go with the pod, and which stay and
     keep being billed) and a next_step hint for the agent when some stay."""
@@ -1238,32 +1277,40 @@ def register(server: MCPServer) -> None:
         `template` = {template folder path: {"enabled": bool, "include": [...] or null}} and `user` = [{"path", "include", "enabled", "include_existing"}].
         `expected_version` is the `revision` you read; a version conflict means someone else changed it — read again.
         A running pod's template folder can't be moved: to save another folder instead, turn the template folder off and add the new path to `user` (the app keeps writing to $MESHIVE_OUTPUT_DIR, so tell the user to point the app there).
-        Adding or turning on a folder can raise storage costs (uploaded files are stored and billed): with confirm=false (default) such a change only returns a summary; call again with confirm=true and the returned `pod_name` after the user agreed. Removing or turning off applies immediately."""
+        Adding or turning on a folder can raise storage costs: uploaded files are stored and billed, and a folder outside the pod's storage can give the pod a new scratch disk, billed by size also while the pod is stopped. With confirm=false (default) such a change only returns a summary with the disk's price; call again with confirm=true and the returned `pod_name` after the user agreed.
+        Removing or turning off applies immediately and only stops uploads. Files of a removed folder that were copied to the pod's scratch disk stay there, and the disk stays billed while it holds them; only the console can delete them, so pass on what `next_step` says about it."""
         async with meshive_client(ctx) as client:
             ws = await resolve(client, workspace)
             if needs_input(ws):
                 return ws
             pod = await resolve_pod(client, ws, pod, confirm=confirm)
+            current = await call(client.get_watched_folders, pod, ws)
+            folders = {item if isinstance(item, str) else item.get("path"):
+                       True if isinstance(item, str) else bool(item.get("enabled", True)) for item in user or []}
+            removed = _removed_folders_note(current, list(folders))
             if not confirm:
-                current = await call(client.get_watched_folders, pod, ws)
                 before = {f.path: f.enabled for f in current.folders or []}
-                wanted = {path: bool((t or {}).get("enabled", True)) for path, t in (template or {}).items()}
-                for item in user or []:
-                    path = item if isinstance(item, str) else item.get("path")
-                    wanted[path] = True if isinstance(item, str) else bool(item.get("enabled", True))
+                wanted = {path: bool((t or {}).get("enabled", True)) for path, t in (template or {}).items()} | folders
                 grows = [path for path, on in wanted.items() if on and not before.get(path, False)]
-                if grows:
-                    current_pod = await call(client.get_pod, pod, ws)
-                    return bind_pod(preview("set_watched_folders", {"pod": pod, "workspace": ws, "adds_or_enables": grows,
-                                                                    "current": to_dict(current)},
-                                            f"Watch {', '.join(grows)} on '{current_pod.user_alias or pod}'? New files there are uploaded as assets "
-                                            "and their storage is billed."), pod)
+                # A folder added turned off isn't uploaded, but it is kept on the disk like the others.
+                added_off = [path for path, on in folders.items() if not on and path not in before]
+                disk = _new_folder_disk_note(current, [path for path in folders if path in grows or path in added_off])
+                if grows or disk:
+                    name = (await call(client.get_pod, pod, ws)).user_alias or pod
+                    question = (f"Watch {', '.join(grows)} on '{name}'? New files there are uploaded as assets and "
+                                "their storage is billed." if grows
+                                else f"Add {', '.join(added_off)} to '{name}', turned off?")
+                    return bind_pod(preview("set_watched_folders", {
+                        "pod": pod, "workspace": ws, "adds_or_enables": grows or added_off,
+                        "current": to_dict(current)}, question + disk + removed), pod)
             result = await call(client.set_watched_folders, pod, ws, expected_version=expected_version,
                                 template=template, user=user)
         out = to_dict(result)
         out["revision"] = result.revision
         out["next_step"] = ("Saved; the pod picks it up without a restart. `applied` turns true once its harvester has "
                             "it" + (" — this pod needs a restart to apply it." if result.restart_hint else "."))
+        if removed:
+            out["next_step"] += f" Tell the user:{removed}"
         return out
 
     # --- SSH (G04) ---------------------------------------------------------------------------------

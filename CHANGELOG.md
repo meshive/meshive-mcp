@@ -27,6 +27,13 @@ Needs `meshive` 1.19 or later.
   seconds, where it took 3600 to 86400. The default is still 3600.
 - `slot_filled` points at `change_pod_assets`, and `part_of_pod_configuration` is left for the few changes only
   `update_pod` can make.
+- **`set_watched_folders` says when saving a folder adds a billed disk.** A folder outside the pod's storage can give the
+  pod a new scratch disk that keeps the folder's files when the pod stops. The preview names its starting size and its
+  price per GiB per month, and adding such a folder turned off now needs `confirm` too, because it makes the disk as
+  well.
+- **`set_watched_folders` says what removing a folder leaves behind.** It only stops uploads: files already copied to the
+  pod's scratch disk stay, and the disk stays billed while it holds them. The preview and `next_step` say so, and how to
+  delete the files in the console.
 
 ### Fixed
 

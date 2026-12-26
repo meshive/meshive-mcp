@@ -726,6 +726,91 @@ async def test_watched_folders_read_and_confirm_only_when_growing(mcp_client, fa
     assert kw["expected_version"] == 5
 
 
+# What GET .../harvest says about a pod that would get a disk for a folder outside its storage.
+NEW_DISK = {"allowed": True, "reason": None, "keptOnStop": False, "canErase": True, "folderDisk": {
+    "exists": False, "sizeGib": 2.0, "pricePerGibMonth": "0.075", "removal": None, "otherFolders": []}}
+DISK_NOTE = (" If /data/results is outside the pod's storage, the pod also gets a new scratch disk, which keeps the folder's "
+             "files when the pod stops. The disk starts at 2 GiB, grows with the files and costs $0.075 per GiB per month, "
+             "also while the pod is stopped.")
+HAS_DISK = {**NEW_DISK, "keptOnStop": True, "folderDisk": {**NEW_DISK["folderDisk"], "exists": True, "sizeGib": 27.0,
+                                                           "removal": "at_stop"}}
+STAYS_NOTE = (" Removing /data/results only stops uploads: files already copied to the pod's scratch disk stay there, and "
+              "the disk stays billed while it holds them.")
+CONSOLE_NOTE = (" Only the console can delete them: add the folder again under Folders to save on the pod's Data flow tab "
+                "and save, then remove it there and choose Remove and delete files.")
+
+
+def _watched(fake, outside, *user_folders):
+    """The pod's saved folders, with what the server says about folders outside its storage (None = an older server)."""
+    roots = [{"role": "output", "path": "/workspace/outputs", "origin": "template", "enabled": True, "include": [],
+              "outsideStorage": False}]
+    roots += [{"role": "user", "origin": "user", "enabled": True, "include": [], **folder} for folder in user_folders]
+    watched = {"version": "4:cd", "editable": True, "roots": roots,
+               **({} if outside is None else {"outsideFolders": outside})}
+    fake["setup"] = lambda inst: setattr(inst, "WATCHED", watched)
+
+
+async def _set_folders(mcp_client, user, **kw):
+    args = {"pod": "pod-1", "expected_version": 4, "user": user, **kw}
+    return _payload(await mcp_client.call_tool("set_watched_folders", args))
+
+
+async def test_saving_a_folder_says_what_a_new_disk_costs(mcp_client, fake, with_key):
+    _watched(fake, NEW_DISK)
+    prev = await _set_folders(mcp_client, ["/data/results"])
+    assert prev["question"].endswith("their storage is billed." + DISK_NOTE)
+
+    # A folder added turned off gets the disk too, so it needs a yes as well.
+    prev = await _set_folders(mcp_client, [{"path": "/data/results", "enabled": False}])
+    assert prev["confirmed"] is False and prev["adds_or_enables"] == ["/data/results"]
+    assert prev["question"].startswith("Add /data/results to ") and prev["question"].endswith("turned off?" + DISK_NOTE)
+    assert not _calls(fake, "set_watched_folders")
+
+
+@pytest.mark.parametrize("outside", [
+    None, {**NEW_DISK, "folderDisk": None}, {**NEW_DISK, "keptOnStop": True}, HAS_DISK,
+], ids=["an older server", "no disk can be made", "another disk keeps it", "it has the disk"])
+async def test_saving_a_folder_says_nothing_about_a_disk_it_does_not_make(mcp_client, fake, with_key, outside):
+    _watched(fake, outside)
+    prev = await _set_folders(mcp_client, ["/data/results"])
+    assert prev["question"].endswith("New files there are uploaded as assets and their storage is billed.")
+    done = await _set_folders(mcp_client, [{"path": "/data/results", "enabled": False}], operation_id="test-operation-0005")
+    assert done["revision"] == 5             # no new disk: a folder added turned off is written right away
+
+
+async def test_turning_on_a_folder_on_the_pods_storage_makes_no_disk(mcp_client, fake, with_key):
+    _watched(fake, NEW_DISK, {"path": "/workspace/logs", "enabled": False, "outsideStorage": False})
+    prev = await _set_folders(mcp_client, ["/workspace/logs"])
+    assert prev["adds_or_enables"] == ["/workspace/logs"] and "scratch disk" not in prev["question"]
+
+
+async def test_removing_a_folder_says_its_files_stay_on_the_disk(mcp_client, fake, with_key):
+    _watched(fake, HAS_DISK, {"path": "/data/results", "outsideStorage": True})
+    for confirm in (False, True):
+        done = await _set_folders(mcp_client, [], confirm=confirm, operation_id=f"test-operation-{confirm}")
+        assert done["revision"] == 5 and done["next_step"].endswith("Tell the user:" + STAYS_NOTE + CONSOLE_NOTE)
+
+    prev = await _set_folders(mcp_client, ["/data/other"])           # swapping one folder for another
+    assert prev["question"].endswith("their storage is billed." + STAYS_NOTE + CONSOLE_NOTE)
+
+    # The console can't delete them on this machine yet
+    _watched(fake, {**HAS_DISK, "canErase": False}, {"path": "/data/results", "outsideStorage": True})
+    done = await _set_folders(mcp_client, [], operation_id="test-operation-0006")
+    assert done["next_step"].endswith("Tell the user:" + STAYS_NOTE)
+
+
+@pytest.mark.parametrize("outside, folder, user", [
+    (HAS_DISK, {"path": "/workspace/logs", "outsideStorage": False}, []),
+    (HAS_DISK, {"path": "/data/results", "outsideStorage": True}, [{"path": "/data/results", "enabled": False}]),
+    ({**NEW_DISK, "folderDisk": None}, {"path": "/data/results", "outsideStorage": True}, []),
+    (None, {"path": "/data/results"}, []),
+], ids=["on the pod's storage", "turned off, not removed", "no disk", "an older server"])
+async def test_removing_a_folder_says_nothing_when_no_disk_keeps_it(mcp_client, fake, with_key, outside, folder, user):
+    _watched(fake, outside, folder)
+    done = await _set_folders(mcp_client, user, operation_id="test-operation-0007")
+    assert done["revision"] == 5 and "Tell the user" not in done["next_step"]
+
+
 async def test_ssh_access_returns_command_and_password_but_not_the_web_url(mcp_client, fake, with_key):
     result = await mcp_client.call_tool("ssh_access", {"pod": "pod-1"})
     body = _payload(result)
