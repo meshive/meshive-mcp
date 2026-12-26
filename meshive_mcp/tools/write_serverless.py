@@ -502,7 +502,7 @@ def register(server: MCPServer) -> None:
         "gpu_count": "GPU task: number of GPUs.",
         "gpu_vram_gb": "GPU task: VRAM of the GPU in GB, as `vram_gb` in the gpus tool.",
         "cpu_preset": 'CPU task: a preset such as "micro-2c8g", "small-4c16g" or "standard-8c32g".',
-        "max_duration": "Hard stop in seconds, 3600 to 86400 (default 3600).",
+        "max_duration": "Hard stop in seconds, 900 to 172800 (default 3600).",
         "webhook_url": "Webhook URL for this task.",
         "input_assets": 'Asset Hub assets placed under /inputs: ["asset_id" or {"asset": id, "target_dir": dir}].',
         "max_price_per_hour": "Cap on the compute hourly rate in USD; storage and asset charges are separate.",
@@ -516,7 +516,7 @@ reaches the logs. Pass exactly one of `script` or `project` ({"asset": an upload
 "train.py", "requirements_path": "requirements.txt"}; `requirements` then adds extra packages). A private `image` needs
 `registry_login_id`; a `template_id` brings its own. Pass exactly one of `gpu_model` (GPU task, optional
 `gpu_count`/`gpu_vram_gb`; gpus with rental_type "task" lists them) or `cpu_preset`
-(e.g. "micro-2c8g", "small-4c16g", "standard-8c32g"). `max_duration` seconds (3600..86400) is a hard stop.
+(e.g. "micro-2c8g", "small-4c16g", "standard-8c32g"). `max_duration` seconds (900..172800) is a hard stop.
 `max_price_per_hour` caps the final compute rate only; storage, Asset Hub retention and fetch-time charges are separate.
 The estimate is not a total-bill ceiling. `input_assets` attaches Asset Hub assets as ["asset_id" or {"asset": id, "target_dir": dir}] under /inputs;
 an item can pick files with "paths" and "strip_prefix", as in create_pod.

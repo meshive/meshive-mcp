@@ -411,6 +411,14 @@ async def test_task_tools(mcp_client, fake, with_key):
     assert body["resource"] == "task"
 
 
+async def test_task_tools_state_the_duration_range(mcp_client, fake, with_key):
+    tools = {t.name: t for t in (await mcp_client.list_tools()).tools}
+    for name in ("estimate_task", "submit_task"):
+        assert "900..172800" in tools[name].description, name
+        field = tools[name].input_schema["properties"]["max_duration"]
+        assert "900 to 172800" in field["description"] and field["default"] == 3600, name
+
+
 async def test_task_tools_pass_the_output_filter(mcp_client, fake, with_key):
     tools = {t.name: t for t in (await mcp_client.list_tools()).tools}
     for name in ("estimate_task", "submit_task"):
