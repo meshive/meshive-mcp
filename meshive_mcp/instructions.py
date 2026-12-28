@@ -41,7 +41,7 @@ inference_keys). done means accepted, not completed; reconcile pending/unknown. 
 new ID.
 
 Moving pods: start_pod with placement=any_node or wait_any_node can move it to another machine, \
-deleting its scratch disks. confirm=true needs consent to resume billing; \
+deleting its own disks. confirm=true needs consent to resume billing; \
 allow_data_loss=true needs separate explicit consent to this pod's move. If an edit won't fit, \
 update_pod returns node_migration_required: ask the user before calling again with allow_node_migration=true, which \
 needs the same separate data-loss consent (allow_data_loss).
@@ -97,8 +97,9 @@ uses the new settings at its next start. The pod type (GPU/CPU), premiums and im
 variables and ports can't be removed. update_storage renames a volume, grows it (it never shrinks) or sets its usage \
 warning. connect_storage also unlocks encrypted storage until it relocks by itself.
 
-Assets in pods: add_pod_asset adds one to a running or stopped pod without a restart, remove_pod_asset takes it out; \
-update_pod add_input_assets/remove_input_assets changes the pod's configuration and restarts it.
+Assets in pods: add_pod_asset adds one to a running or stopped pod without a restart, remove_pod_asset takes one out \
+and change_pod_assets swaps some in one change. Some removals need restart=true, which stops the pod's programs: ask \
+first.
 
 A pod from an image no template offers needs a custom template: templates with `image` to read it, then \
 save_template.

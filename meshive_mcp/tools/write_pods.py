@@ -22,7 +22,7 @@ from .. import money
 from ..client import meshive_client
 from ..errors import (auto_stop_error, auto_stop_unavailable, invalid_argument, lock_unavailable,
                       lock_unavailable_reason)
-from ..serialize import to_dict
+from ..serialize import folder_paths, to_dict
 from ..workspace import needs_input, place, resolve, resolve_pod, resolve_storage
 from . import _ports
 from ._common import (CREATE, DESTRUCTIVE, MUTATE, READ_ONLY, REVEAL, bind_pod, call, meshive_tool, preview,
@@ -49,7 +49,8 @@ _NEW_POD_ARG_DOCS = {
     "name": "Display name of the new pod.",
     "gpu_count": "Number of GPUs (default 1); the gpus tool shows the most one pod can get.",
     "gpu_vram_gb": "VRAM of the GPU in GB, as `vram_gb` in the gpus tool.",
-    "rental_type": '"demand" (default) or "spot", the cheaper preemptible tier.',
+    "rental_type": ('"demand" (default) or "spot", the cheaper preemptible tier: a reclaimed spot pod moves to another '
+                    "machine and loses its scratch disk and template folders."),
     "internet_premium": _PREMIUM.format("internet speed"),
     "uptime_premium": _PREMIUM.format("uptime"),
     "cpu_premium": _PREMIUM.format("CPU"),
@@ -418,6 +419,45 @@ def _and(items: list[str]) -> str:
     return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
 
 
+def _outside_folders(watched: Any) -> dict[str, Any]:
+    """What the server says about saving folders outside the pod's storage; {} when it doesn't say."""
+    outside = watched.raw.get("outsideFolders")
+    return outside if isinstance(outside, dict) else {}
+
+
+def _new_folder_disk_note(watched: Any, paths: list[str]) -> str:
+    """For the set_watched_folders preview: the billed disk the pod gets when a folder in `paths` is outside its
+    storage. "" when saving them makes no disk: the pod has one that keeps such folders, or its machine can't add one.
+    The server doesn't say beforehand whether a new folder is outside, hence the "if"."""
+    outside = _outside_folders(watched)
+    disk = outside.get("folderDisk")
+    on_storage = {root.get("path") for root in watched.raw.get("roots") or [] if root.get("outsideStorage") is False}
+    paths = [path for path in paths if path not in on_storage]
+    if (not paths or not isinstance(disk, dict) or disk.get("exists") is not False
+            or outside.get("keptOnStop") is not False):
+        return ""
+    return (f" If {' or '.join(paths)} is outside the pod's storage, the pod also gets a new scratch disk, which keeps "
+            f"the folder's files when the pod stops. The disk starts at {disk['sizeGib']:g} GiB, grows with the files "
+            f"and costs {money.per_gib(disk['pricePerGibMonth'])} per GiB per month, also while the pod is stopped.")
+
+
+def _removed_folders_note(watched: Any, kept: list[str]) -> str:
+    """What stays, and stays billed, when set_watched_folders drops folders outside the pod's storage (the ones not in
+    `kept`). "" when it drops none, or when the pod has no disk their files could have been copied to."""
+    outside = _outside_folders(watched)
+    disk = outside.get("folderDisk")
+    removed = [root["path"] for root in watched.raw.get("roots") or []
+               if root.get("outsideStorage") is True and root["path"] not in kept]
+    if not removed or not (outside.get("keptOnStop") or isinstance(disk, dict) and disk.get("exists")):
+        return ""
+    note = (f" Removing {_and(removed)} only stops uploads: files already copied to the pod's scratch disk stay there, "
+            "and the disk stays billed while it holds them.")
+    if outside.get("canErase"):
+        note += (" Only the console can delete them: add the folder again under Folders to save on the pod's Data flow "
+                 "tab and save, then remove it there and choose Remove and delete files.")
+    return note
+
+
 def _deleted_storage_note(pod: Any, delete_local_storages: list[str]) -> tuple[str, str]:
     """For the delete_pod preview: the end of the question (which local volumes go with the pod, and which stay and
     keep being billed) and a next_step hint for the agent when some stay."""
@@ -524,10 +564,15 @@ def _locks(answer: Any, args: dict[str, Any]) -> _ports.Locks:
                        ports=args.get("ports"), template_ports=args.get("template_ports"))
 
 
-# Warning codes in the order a preview lists them, most severe first. The server sends all but
-# move_deletes_scratch_disk, which only this server knows to add (the estimate can't tell whether the pod will move).
-_WARNING_ORDER = ("deletes_scratch_disk", "move_deletes_scratch_disk", "spot_scratch_erased", "hides_files")
+# Warning codes in the order a preview lists them, most severe first. The server sends all but the move_* ones, which
+# only this server knows to add (the estimate can't tell whether the pod will move).
+_MOVE_CODES = ("move_deletes_scratch_disk", "move_deletes_folders")
+_WARNING_ORDER = ("deletes_scratch_disk", *_MOVE_CODES, "spot_scratch_erased", "hides_files")
 _MAX_WARNINGS = 5
+# An edit of a pod with one of these statuses is only saved: the pod doesn't move.
+_STAYING_STATUSES = ("stopped", "waiting")
+# After a consented move was accepted. Whether the pod really changes machines isn't known yet.
+_MOVED_NOTE = " If {} another machine, the files at the paths in `deleted_if_moved` are deleted; tell the user."
 
 
 def _clip_path(path: str) -> str:
@@ -559,15 +604,44 @@ def _scratch_paths(pod: Any) -> list[str] | None:
     return [str(d.get("path")) for d in disks if isinstance(d, dict) and d.get("path")]
 
 
-def _move_warnings(pod: Any, already: list[dict[str, str]]) -> list[dict[str, str]]:
-    """For a pod whose move needs data-loss consent: what the move deletes, one entry per scratch disk, leaving out a
-    disk that `already` says the edit deletes. Without the paths (an older server) one entry says it without one."""
+def _folders_message(paths: list[str]) -> str:
+    """ComfyUI has 16 folders: past three, name the ones that hold results and count the rest."""
+    named, others = paths, 0
+    if len(paths) > 3:
+        results = [path for path in paths if path.rstrip("/").rsplit("/", 1)[-1] in ("output", "outputs")]
+        named = results[:3] or paths[:1]
+        others = len(paths) - len(named)
+    words = named + ([f"{others} other folder{'s' if others > 1 else ''}"] if others else [])
+    said = words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
+    return f"Moving this pod deletes the files at {said}."
+
+
+def _not_deleted(paths: list[str], already: list[dict[str, str]]) -> list[str]:
+    """The scratch disk paths that `already` doesn't say the edit itself deletes."""
     deleted = {w["message"] for w in already if w["code"] == "deletes_scratch_disk"}
+    return [path for path in paths
+            if f"Deletes the scratch disk at {_clip_path(path)} and its files." not in deleted]
+
+
+def _deleted_if_moved(pod: Any, already: list[dict[str, str]], folders: list[str]) -> list[str]:
+    """Every path a move deletes, for the answer of an accepted start or edit that may move the pod."""
+    scratch = [] if pod.has_unpreserved_workspace is False else _scratch_paths(pod) or []
+    return _not_deleted(scratch, already) + folders
+
+
+def _move_warnings(pod: Any, already: list[dict[str, str]], folders: list[str]) -> list[dict[str, str]]:
+    """What moving the pod deletes: one entry per scratch disk, leaving out a disk that `already` says the edit deletes,
+    and one for its `folders`. When the pod has data at risk but the server doesn't list where (an older one), one
+    entry says it without a path. [] when the move deletes nothing."""
+    lost = [{"code": "move_deletes_folders", "message": _folders_message(folders)}] if folders else []
+    if pod.has_unpreserved_workspace is False:
+        return lost
     paths = _scratch_paths(pod)
     if paths is None:
-        return [] if deleted else [{"code": "move_deletes_scratch_disk", "message": _move_message(None)}]
-    return [{"code": "move_deletes_scratch_disk", "message": _move_message(path)} for path in paths
-            if f"Deletes the scratch disk at {_clip_path(path)} and its files." not in deleted]
+        deleted = any(w["code"] == "deletes_scratch_disk" for w in already)
+        return ([] if deleted else [{"code": "move_deletes_scratch_disk", "message": _move_message(None)}]) + lost
+    return [{"code": "move_deletes_scratch_disk", "message": _move_message(path)}
+            for path in _not_deleted(paths, already)] + lost
 
 
 def _ordered(warnings: list[dict[str, str]]) -> list[dict[str, str]]:
@@ -871,7 +945,7 @@ def register(server: MCPServer) -> None:
         "placement": ("Omit it to let the server pick what the console's Start button would. Or \"same_node\", "
                       '"wait_same_node", "any_node" or "wait_any_node".'),
         "allow_data_loss": ("true only after separate explicit consent to permanently losing this pod's scratch disk "
-                            "in a move (placement any_node or wait_any_node)."),
+                            "and template folders in a move (placement any_node or wait_any_node)."),
     })
     async def start_pod(ctx: Context[Any, Any], pod: str, workspace: str | None = None,
                         placement: str | None = None, confirm: bool = False, allow_data_loss: bool = False,
@@ -885,10 +959,10 @@ def register(server: MCPServer) -> None:
         "wait_same_node" waits until that machine has room and then starts it there; "any_node" moves it to another
         machine now; "wait_any_node" waits until any machine has room and starts it there. A waiting pod shows as
         `waiting` in the pods tool.
-        any_node and wait_any_node can move the pod: any scratch disk it has is then permanently deleted and
-        attached local storage stays on the old machine. For those two, set allow_data_loss=true only after separate
-        explicit consent to that permanent loss for this pod and placement. allow_data_loss is only sent with an
-        explicit placement: when the server's own pick would move a pod with a scratch disk, the call fails with
+        any_node and wait_any_node can move the pod: any scratch disk it has and its template's folders (outputs,
+        models...) are then permanently deleted and attached local storage stays on the old machine. For those
+        two, set allow_data_loss=true only after separate explicit consent to that permanent loss for this pod and placement. allow_data_loss is only sent with an
+        explicit placement: when the server's own pick would delete files in a move, the call fails with
         data_loss_consent_required and names that placement. Asynchronous — poll pods for `running`."""
         choice = (placement or "").strip().lower() or None
         async with meshive_client(ctx) as client:
@@ -897,22 +971,27 @@ def register(server: MCPServer) -> None:
                 return ws
             pod = await resolve_pod(client, ws, pod, confirm=confirm)
             current = await call(client.get_pod, pod, ws)
-            # Both placements that may land on another machine delete the scratch disk (the server asks the same).
-            loss = choice in _MOVING_PLACEMENTS and current.has_unpreserved_workspace is not False
+            # Both placements that may land on another machine delete the pod's scratch and folder disks (the server
+            # asks the same).
+            folders = (folder_paths(current) or []) if choice in _MOVING_PLACEMENTS else []
+            at_risk = choice in _MOVING_PLACEMENTS and current.has_unpreserved_workspace is not False
+            loss = at_risk or bool(folders)
             if not confirm or (loss and not allow_data_loss):
                 warnings: list[dict[str, str]] = []
                 if choice is None:
                     # The server picks the placement, so whether the pod moves is only known from its answer: a move
-                    # that deletes a scratch disk comes back as data_loss_consent_required with the placement it picked.
+                    # that deletes files comes back as data_loss_consent_required with the placement it picked.
                     where = (" The server picks the placement the console would; it may wait until a machine has room "
                              "and then start by itself."
                              + (" allow_data_loss is not sent without an explicit placement." if allow_data_loss else ""))
                 else:
                     if loss:
-                        # A pod whose only scratch disk is an old one waiting for cleanup lists none, but the
-                        # move still needs consent: say so without a path.
-                        warnings = _ordered(_move_warnings(current, [])) or [
-                            {"code": "move_deletes_scratch_disk", "message": _move_message(None)}]
+                        warnings = _move_warnings(current, [], folders)
+                        if at_risk and not any(w["code"] == "move_deletes_scratch_disk" for w in warnings):
+                            # A pod whose only scratch disk is an old one waiting for cleanup lists none, but the
+                            # move still needs consent: say so without a path.
+                            warnings.append({"code": "move_deletes_scratch_disk", "message": _move_message(None)})
+                        warnings = _ordered(warnings)
                     where = ((" It waits until a machine has room and then starts by itself."
                               if choice in _WAITING_PLACEMENTS else "")
                              + _same_node_note(choice, current.same_node_unavailable_reason))
@@ -921,7 +1000,8 @@ def register(server: MCPServer) -> None:
                     "pod": to_dict(current), "workspace": ws, "placement": choice,
                     # null: not known until the server picks the placement.
                     "requires_data_loss_consent": None if choice is None else loss,
-                    "data_loss_warning": _said(warnings).strip()},
+                    "data_loss_warning": _said(warnings).strip(),
+                    **({"folders_deleted": folders} if folders else {})},
                     # The server sets the compute rate again from today's price table when the pod starts.
                     f"Start pod '{current.user_alias or pod}' ({current.status})? Billing resumes at today's rate "
                     f"for its hardware (it was {money.hourly(current.price_per_hour)}/hour when it last ran) plus "
@@ -945,6 +1025,10 @@ def register(server: MCPServer) -> None:
                      "Poll the pods tool for the new status.")
         else:
             step += "The start was accepted and runs asynchronously. Poll the pods tool for the new status."
+        moved = _deleted_if_moved(current, [], folders) if loss else []
+        if moved:
+            out["deleted_if_moved"] = moved
+            step += _MOVED_NOTE.format("the pod starts on")
         out["next_step"] = step
         return out
 
@@ -994,7 +1078,8 @@ def register(server: MCPServer) -> None:
         "pod": POD_ARG_CONFIRM,
         "name": "New display name. Renaming alone doesn't restart the pod.",
         "template_id": "Template name or id (templates tool) to move the pod to.",
-        "rental_type": '"demand" or "spot".',
+        "rental_type": ('"demand" or "spot": a reclaimed spot pod moves to another machine and loses its scratch disk '
+                        "and template folders."),
         "gpu_model": "GPU pods: new GPU model from the gpus tool.",
         "gpu_vram_gb": "GPU pods: VRAM of the GPU in GB, as `vram_gb` in the gpus tool.",
         "gpu_count": "GPU pods: new number of GPUs.",
@@ -1018,7 +1103,7 @@ def register(server: MCPServer) -> None:
         "allow_node_migration": ("true only after the user agreed to move the pod to another machine (after "
                                  "node_migration_required)."),
         "allow_data_loss": ("true only after separate explicit consent to permanently losing the pod's scratch disk "
-                            "in that move. Only sent together with allow_node_migration."),
+                            "and template folders in that move. Only sent together with allow_node_migration."),
         "drop_watched_folders": ("The `paths` a harvest_roots_orphaned refusal named, once the user agreed to remove "
                                  "them."),
         "max_price_per_hour": "Refuses the edit when the new hourly estimate (USD) is above it.",
@@ -1048,11 +1133,11 @@ def register(server: MCPServer) -> None:
         `env` sets or adds variables (`secret_keys` names the secret ones) and `remove_env` removes variables the user added. `ports` opens new ports, `template_ports` renames, renumbers or exposes/hides current ports ([{"port": 8188, "name": "ui", "new_port": 8189, "external": false}]) and `remove_ports` closes ports the user added. Template variables and ports can't be removed. `command` replaces the start command ("" = back to the template's).
         Port locks: a port this edit newly exposes over HTTPS is locked (see `lock_public_ports`); a new template's ports follow that template (`open_by_template` in the preview). A port that is exposed already keeps its lock; set_port_lock changes it without a restart. The preview lists `locked_ports` and `open_ports`.
         Storage: `volumes` attaches existing network storage ([{"storage": pv_name, "mount_path": "/data"}]) or local storage on the pod's current machine; `local_volumes` creates new local storage like create_pod (at least 10 GiB, billed hourly until deleted); `detach_storages` lists pv_names to detach (the storage and its data stay). Names work on previews; confirm with the returned ids. Spot pods can't have local storage, so detach it to switch to spot.
-        If the pod's machine can't fit the change, the call fails with node_migration_required and nothing changes. Only after the user agrees to a move, call again with allow_node_migration=true. A move permanently deletes any scratch disk the pod has; then allow_data_loss=true is also needed, only after separate explicit consent (it is only sent together with allow_node_migration).
+        If the pod's machine can't fit the change, the call fails with node_migration_required and nothing changes. Only after the user agrees to a move, call again with allow_node_migration=true. A move permanently deletes any scratch disk the pod has and its template's folders (outputs, models...); then allow_data_loss=true is also needed, only after separate explicit consent (it is only sent together with allow_node_migration).
         If the edit would leave watched folders on no attached storage, it fails with harvest_roots_orphaned and their `paths`; after the user agrees to remove them, pass them as `drop_watched_folders`.
         `enable_folder_saving=true` adds the uploader to an older pod that has none (watched_folders shows editable false with reason no_sidecar), so its folders can be watched; it needs storage on the pod and restarts a running pod once.
         `max_price_per_hour` refuses the edit when the new estimate is above it.
-        `add_input_assets` and `remove_input_assets` (connection_ids from pods include_assets) change the pod's input assets with a restart; add_pod_asset adds one without."""
+        `add_input_assets` and `remove_input_assets` (connection_ids from pods include_assets) change the pod's input assets with a restart; add_pod_asset adds one without, and remove_pod_asset and change_pod_assets take one out or swap it, without where the pod can."""
         changes = _pod_kwargs(name=name, template_id=template_id, rental_type=rental_type, gpu_model=gpu_model,
                               gpu_vram_gb=gpu_vram_gb, gpu_count=gpu_count, vcpu=vcpu, ram_gb=ram_gb,
                               cpu_line=cpu_line, env=env, secret_keys=secret_keys, remove_env=remove_env, ports=ports,
@@ -1068,12 +1153,15 @@ def register(server: MCPServer) -> None:
                 return ws
             pod = await resolve_pod(client, ws, pod, confirm=confirm)
             changes = await _storage_arguments(client, ws, changes, confirm=confirm)
-            # A move deletes the scratch disk, so it needs the same separate consent as start_pod any_node.
+            # A move deletes the pod's scratch and folder disks, so it needs the same separate consent as start_pod
+            # any_node. An edit of a stopped pod is only saved: it doesn't move, and the server asks nothing.
             loss = False
             current = None
+            folders: list[str] = []
             if allow_node_migration:
                 current = await call(client.get_pod, pod, ws)
-                loss = current.has_unpreserved_workspace is not False
+                folders = [] if current.status in _STAYING_STATUSES else folder_paths(current) or []
+                loss = current.has_unpreserved_workspace is not False or bool(folders)
             if not confirm or (loss and not allow_data_loss):
                 # The consent flags don't change the estimate; without them the server prices the edit instead of
                 # refusing it for consent, and the consent question is asked here.
@@ -1081,9 +1169,10 @@ def register(server: MCPServer) -> None:
                 warnings = _server_warnings(est)
                 moving: list[dict[str, str]] = []
                 if allow_node_migration and loss:
-                    moving = _move_warnings(current, warnings)
+                    moving = _move_warnings(current, warnings, folders)
                     # Every scratch disk is already deleted by the edit itself (deletes_scratch_disk), or the pod
-                    # has none it keeps: the move deletes nothing more, so there is nothing to consent to.
+                    # has none it keeps, and it has no folder disks: the move deletes nothing more, so there is
+                    # nothing to consent to.
                     if not moving and _scratch_paths(current) is not None:
                         loss = False
             if not confirm or (loss and not allow_data_loss):
@@ -1112,11 +1201,12 @@ def register(server: MCPServer) -> None:
                     question += " allow_data_loss is only sent together with allow_node_migration."
                 warnings = _ordered(warnings + moving)
                 consent = " Obtain separate explicit consent and pass allow_data_loss=true." if loss else ""
-                moved = [w for w in warnings if w["code"] == "move_deletes_scratch_disk"]
+                moved = [w for w in warnings if w["code"] in _MOVE_CODES]
                 return _storage_preview("update_pod", _with_warnings({
                     "pod": pod, "workspace": ws, "estimate": to_dict(est), **_ports.summary(locks),
                     "allow_node_migration": allow_node_migration, "requires_data_loss_consent": loss,
-                    "data_loss_warning": _said(moved).strip()}, warnings),
+                    "data_loss_warning": _said(moved).strip(),
+                    **({"folders_deleted": folders} if folders else {})}, warnings),
                     question + _said(warnings) + consent, changes, pod_name=pod)
             result = await _edit(client.update_pod, pod, ws, changes, allow_node_migration=allow_node_migration,
                                  allow_data_loss=allow_data_loss if allow_node_migration else False)
@@ -1145,6 +1235,11 @@ def register(server: MCPServer) -> None:
                      "shows the current step and why it failed.")
         if remove_input_assets:
             step += _REMOVE_INPUT_ASSETS_DONE_NOTE
+        if current is not None and current.status not in _STAYING_STATUSES:
+            moved = _deleted_if_moved(current, _server_warnings(result.estimate), folders)
+            if moved:
+                out["deleted_if_moved"] = moved
+                step += _MOVED_NOTE.format("the edit moves the pod to")
         out["next_step"] = step + _ports.result_note(locks)
         return out
 
@@ -1182,32 +1277,40 @@ def register(server: MCPServer) -> None:
         `template` = {template folder path: {"enabled": bool, "include": [...] or null}} and `user` = [{"path", "include", "enabled", "include_existing"}].
         `expected_version` is the `revision` you read; a version conflict means someone else changed it — read again.
         A running pod's template folder can't be moved: to save another folder instead, turn the template folder off and add the new path to `user` (the app keeps writing to $MESHIVE_OUTPUT_DIR, so tell the user to point the app there).
-        Adding or turning on a folder can raise storage costs (uploaded files are stored and billed): with confirm=false (default) such a change only returns a summary; call again with confirm=true and the returned `pod_name` after the user agreed. Removing or turning off applies immediately."""
+        Adding or turning on a folder can raise storage costs: uploaded files are stored and billed, and a folder outside the pod's storage can give the pod a new scratch disk, billed by size also while the pod is stopped. With confirm=false (default) such a change only returns a summary with the disk's price; call again with confirm=true and the returned `pod_name` after the user agreed.
+        Removing or turning off applies immediately and only stops uploads. Files of a removed folder that were copied to the pod's scratch disk stay there, and the disk stays billed while it holds them; only the console can delete them, so pass on what `next_step` says about it."""
         async with meshive_client(ctx) as client:
             ws = await resolve(client, workspace)
             if needs_input(ws):
                 return ws
             pod = await resolve_pod(client, ws, pod, confirm=confirm)
+            current = await call(client.get_watched_folders, pod, ws)
+            folders = {item if isinstance(item, str) else item.get("path"):
+                       True if isinstance(item, str) else bool(item.get("enabled", True)) for item in user or []}
+            removed = _removed_folders_note(current, list(folders))
             if not confirm:
-                current = await call(client.get_watched_folders, pod, ws)
                 before = {f.path: f.enabled for f in current.folders or []}
-                wanted = {path: bool((t or {}).get("enabled", True)) for path, t in (template or {}).items()}
-                for item in user or []:
-                    path = item if isinstance(item, str) else item.get("path")
-                    wanted[path] = True if isinstance(item, str) else bool(item.get("enabled", True))
+                wanted = {path: bool((t or {}).get("enabled", True)) for path, t in (template or {}).items()} | folders
                 grows = [path for path, on in wanted.items() if on and not before.get(path, False)]
-                if grows:
-                    current_pod = await call(client.get_pod, pod, ws)
-                    return bind_pod(preview("set_watched_folders", {"pod": pod, "workspace": ws, "adds_or_enables": grows,
-                                                                    "current": to_dict(current)},
-                                            f"Watch {', '.join(grows)} on '{current_pod.user_alias or pod}'? New files there are uploaded as assets "
-                                            "and their storage is billed."), pod)
+                # A folder added turned off isn't uploaded, but it is kept on the disk like the others.
+                added_off = [path for path, on in folders.items() if not on and path not in before]
+                disk = _new_folder_disk_note(current, [path for path in folders if path in grows or path in added_off])
+                if grows or disk:
+                    name = (await call(client.get_pod, pod, ws)).user_alias or pod
+                    question = (f"Watch {', '.join(grows)} on '{name}'? New files there are uploaded as assets and "
+                                "their storage is billed." if grows
+                                else f"Add {', '.join(added_off)} to '{name}', turned off?")
+                    return bind_pod(preview("set_watched_folders", {
+                        "pod": pod, "workspace": ws, "adds_or_enables": grows or added_off,
+                        "current": to_dict(current)}, question + disk + removed), pod)
             result = await call(client.set_watched_folders, pod, ws, expected_version=expected_version,
                                 template=template, user=user)
         out = to_dict(result)
         out["revision"] = result.revision
         out["next_step"] = ("Saved; the pod picks it up without a restart. `applied` turns true once its harvester has "
                             "it" + (" — this pod needs a restart to apply it." if result.restart_hint else "."))
+        if removed:
+            out["next_step"] += f" Tell the user:{removed}"
         return out
 
     # --- SSH (G04) ---------------------------------------------------------------------------------

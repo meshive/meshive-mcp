@@ -3,7 +3,7 @@ name: meshive-pod-deploy
 description: Create a Meshive GPU or CPU pod the safe way: choose a GPU, pick an official template or a custom image, set the start command, storage, model set, input assets and ports, preview the price, get the user's yes, then create the pod and check that it runs. Use when the user wants to launch, deploy or spin up a pod, run a model or an image on a GPU, or attach storage or assets to a new pod.
 license: Apache-2.0
 metadata:
-  version: "0.2.4"
+  version: "0.2.5"
 ---
 
 # Deploy a Meshive pod
@@ -17,7 +17,7 @@ Create a pod that the user has seen priced and agreed to, then confirm it came u
 | Tool | Use |
 | --- | --- |
 | `workspaces` | Find the workspace id. Pass `workspace` to every call when the user has more than one. |
-| `gpus` | Models, VRAM and hourly prices: `gpus(min_vram_gb=24)`. `rental_type="spot"` is cheaper but can be interrupted. Signed in, each item's `machines` gives every machine's `region`, `cuda`, `uptime_percent`, `download_mbps` and `upload_mbps`; `region`, `min_cuda`, `min_uptime`, `min_download_mbps` and `min_upload_mbps` filter on them. |
+| `gpus` | Models, VRAM and hourly prices: `gpus(min_vram_gb=24)`. `rental_type="spot"` is cheaper; a reclaimed pod moves and loses its scratch disk and template folders. Signed in, each item's `machines` gives every machine's `region`, `cuda`, `uptime_percent`, `download_mbps` and `upload_mbps`; `region`, `min_cuda`, `min_uptime`, `min_download_mbps` and `min_upload_mbps` filter on them. |
 | `cpus` | CPU lines, for a pod without a GPU. Same `machines` and filters as `gpus`, without `min_cuda`. |
 | `templates` | Official templates, `templates(template=ID)` for one full spec, `templates(image="org/name:tag")` to read what an image declares. |
 | `save_template` | Admin or billing role: save a custom template from an image no official template offers. No preview; costs nothing. |

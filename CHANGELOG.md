@@ -3,6 +3,57 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
+## v1.21.0
+
+Needs `meshive` 1.19 or later.
+
+### Added
+
+- **`change_pod_assets` takes assets out of a pod and puts others in as one change**: swapping a model, changing a whole
+  model set, or replacing the last asset of a folder the template needs. All of it is accepted, or none of it, with at
+  most one restart. The preview lists what goes, what comes, where, and the input volume's price.
+- **`remove_pod_asset` removes what the pod was deployed with**, not only assets added later, and works on a stopped
+  pod. `pods` with `include_assets` shows how an active one can go in `removal` (`live`, `restart`, `next_start`, null
+  when it can't now), and the preview's `effect` says when the files are deleted.
+- **A restart is asked for, never assumed.** When a removal needs one, the answer is `restart_required` and the agent asks
+  the user before it passes `restart=true`. The question says that the pod's running programs stop, and warns when the
+  pod's start command names the asset's folder.
+- New answers: `folder_needs_asset` (replace it with `change_pod_assets`), `restart_not_started` (nothing changed) and
+  `placement_has_no_folder`.
+
+### Changed
+
+- **A task can run for 15 minutes to 48 hours.** `max_duration` of `estimate_task` and `submit_task` takes 900 to 172800
+  seconds, where it took 3600 to 86400. The default is still 3600.
+- `tasks` says that `failure_stage` is "fetch", "install" or null; a task that fails in its own script has null, not
+  "run".
+- `slot_filled` points at `change_pod_assets`, and `part_of_pod_configuration` is left for the few changes only
+  `update_pod` can make.
+- **`set_watched_folders` says what a change to the saved folders does.** The preview names the starting size and price of
+  a new disk when saving the folder adds one, and `confirm` is needed then. Removing a folder only stops uploads; the
+  preview and `next_step` say what stays on the pod.
+
+### Fixed
+
+- **`storages` and `connect_storage` no longer say that plain storage always has an access pod running.**
+  `downloader_state` "missing" means there is no access pod right now, not that the volume is broken; `connect_storage`
+  starts one, for plain and encrypted volumes alike.
+- **A move says which folders it deletes.** Moving a pod to another machine (`start_pod` with `any_node` or
+  `wait_any_node`, `update_pod` with `allow_node_migration`) also deletes the folders its template keeps on their own
+  disks, such as `/outputs` or ComfyUI's models. The previews named only the scratch disk, so a user could agree to a
+  move without hearing about those folders. A new `move_deletes_folders` warning says so (past three folders it names
+  the output ones and counts the rest) and `folders_deleted` lists them all. A pod that has only folders needs
+  `allow_data_loss=true` in the preview too, as the API already asks.
+- **`pods` lists the folders a move deletes.** `folder_disks` has the paths of the template's folders on their own disks,
+  next to `scratch_disks`; without it a ComfyUI pod looked as if a move deleted nothing. The key is left out when the
+  server doesn't send it.
+- **An accepted move names what it deletes.** After `allow_data_loss=true`, `start_pod` (`any_node`, `wait_any_node`) and
+  `update_pod` (`allow_node_migration`) return the paths in `deleted_if_moved`, and `next_step` says to tell the user. A
+  confirmed call made without a preview named none.
+- **`rental_type` says what a reclaimed spot pod loses**: it moves to another machine and loses its scratch disk and
+  template folders.
+- The guides from `guides` match the Meshive plugin 0.2.5, which says the same about moves and spot pods.
+
 ## v1.20.1
 
 Needs `meshive` 1.18 or later.
