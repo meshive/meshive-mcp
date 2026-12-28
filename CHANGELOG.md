@@ -39,6 +39,9 @@ Needs `meshive` 1.19 or later.
 
 ### Fixed
 
+- **`storages` and `connect_storage` no longer say that plain storage always has an access pod running.**
+  `downloader_state` "missing" means there is no access pod right now, not that the volume is broken; `connect_storage`
+  starts one, for plain and encrypted volumes alike.
 - **A move says which folders it deletes.** Moving a pod to another machine (`start_pod` with `any_node` or
   `wait_any_node`, `update_pod` with `allow_node_migration`) also deletes the folders its template keeps on their own
   disks, such as `/outputs` or ComfyUI's models. The previews named only the scratch disk, so a user could agree to a
