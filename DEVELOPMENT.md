@@ -95,6 +95,30 @@ fails if `--check` against it fails; the image job then doesn't run on a `real` 
 files ship in the wheel through the `package-data` globs in `pyproject.toml`; a new kind of file under a skill needs
 a glob there (`tests/test_guides.py` checks that every file is covered).
 
+## Tool call log
+
+A tool reports an error inside an HTTP 200, so the access log can't show it. The logger `meshive_mcp.requests` writes
+one JSON object per `tools/call`:
+
+```json
+{"kind": "request", "tool": "pods", "tool_code": "sign_in_required", "status": 401, "duration_ms": 2, "user_agent": "claude-code/2.1"}
+```
+
+`tool_code` is there only when the call failed:
+
+| Value | Meaning |
+| --- | --- |
+| `sign_in_required` | No credentials were sent. |
+| `invalid_token` | The token is wrong, expired or revoked. |
+| `insufficient_scope` | The token lacks a scope the tool needs. |
+| `rate_limited`, `authorization_unavailable` | The authorization service refused or didn't answer the check. |
+| `invalid_argument` | The arguments don't fit the tool's schema. |
+| `unexpected_error` | The tool crashed; the traceback is in the log. |
+| anything else | The `code` the agent got from the tool (`meshive_mcp/errors.py`). `rate_limited` and `invalid_argument` can also come from there. |
+
+A name that isn't one of our tools is logged as `unknown`. Never add arguments, results or error texts to this line:
+they can hold user data.
+
 ## Images and releases
 
 `dev` is the default branch, and pull requests go there. `real` holds what is deployed in production.

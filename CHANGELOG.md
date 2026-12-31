@@ -3,6 +3,14 @@
 All notable changes to the Meshive MCP server. The hosted server at `https://mcp.meshive.ai/mcp` always runs the
 latest release; self-hosted images are published to Docker Hub as `meshive/meshive-mcp:<version>`.
 
+## Unreleased
+
+### Added
+
+- **The server logs one line per tool call**, as JSON from the logger `meshive_mcp.requests`: the tool, the HTTP status,
+  the time it took, the client's user agent and, when the call failed, `tool_code` with the reason. Arguments, results
+  and error texts are never logged.
+
 ## v1.21.0
 
 Needs `meshive` 1.19 or later.

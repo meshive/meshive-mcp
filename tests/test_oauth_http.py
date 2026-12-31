@@ -26,6 +26,8 @@ def private(monkeypatch):
         if request.url.path.endswith("/inspect"):
             if token == "mshoa_expired":
                 return httpx.Response(401)
+            if token == "mshoa_limited":
+                return httpx.Response(429)
             if token == "mshoa_unavailable":
                 return httpx.Response(503)
             return httpx.Response(200, json={"scope": "read" if token.endswith("reader") else "read write"})

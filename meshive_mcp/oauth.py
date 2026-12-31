@@ -24,6 +24,8 @@ operation_status assets asset_files buckets download_links access_keys machines 
 pod_history inference_requests inference_keys webhooks guides spending_limits""".split())
 PUBLIC = frozenset({"gpus", "guides"})  # Tools that also answer without credentials.
 current_tool: ContextVar[str] = ContextVar("meshive_oauth_tool")
+# The log entry of the tool call being served. It is filled in place, because the tool can run in another task.
+tool_call: ContextVar[dict | None] = ContextVar("meshive_tool_call", default=None)
 action_inputs: ContextVar[tuple[bool, str | None]] = ContextVar("meshive_action_inputs", default=(False, None))
 ACTION_PATHS = {
     "pods": ("GET", r"/pods/[^/]+"),

@@ -6,18 +6,22 @@ tools-only v1 doesn't need.
 """
 from __future__ import annotations
 
+import json
+import logging
 import os
+import time
 from typing import Any
 
 import meshive
 import pydantic_core
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.server.transport_security import RequestBodyLimitMiddleware, TransportSecurityMiddleware, TransportSecuritySettings
-from mcp.types import INVALID_REQUEST, PARSE_ERROR
+from mcp.types import INVALID_REQUEST, PARSE_ERROR, CallToolResult
 from starlette.applications import Starlette
 from starlette.datastructures import Headers
 from starlette.requests import Request
-from starlette.responses import JSONResponse, PlainTextResponse
+from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from . import __version__, oauth
@@ -41,6 +45,8 @@ MAX_LARGE_BODIES = 3
 MAX_ARGUMENT_VALUES = 4096
 
 SERVER_BUSY = -32000
+MAX_LOGGED_USER_AGENT = 200
+request_log = logging.getLogger("meshive_mcp.requests")
 _NOT_BRACKETS = bytes(set(range(256)) - set(b"[]{}"))
 
 
@@ -149,6 +155,25 @@ async def _read_and_drop(receive: Receive) -> None:
         left -= len(message.get("body", b""))
 
 
+def _error_code(result: CallToolResult) -> str:
+    """The code the agent got. Never raises: a call must not fail over its log line."""
+    try:
+        # Only an error about the response's size comes without structured content.
+        return str((result.structured_content or json.loads(result.content[0].text))["code"])
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        return "tool_error"
+
+
+def _refusal_code(request: Request, refusal: Response) -> str:
+    """Why a tool call was refused before the tool ran. The status can't tell: some clients get the refusal as a 200."""
+    challenge = refusal.headers.get("www-authenticate", "")
+    if 'error="insufficient_scope"' in challenge:
+        return "insufficient_scope"
+    if challenge:
+        return "invalid_token" if "authorization" in request.headers else "sign_in_required"
+    return "rate_limited" if refusal.status_code == 429 else "authorization_unavailable"
+
+
 class AdmitRequests:
     """Refuse a `POST /mcp` that would cost too much, before the SDK parses it.
 
@@ -158,11 +183,12 @@ class AdmitRequests:
     queued, because a queue would hold the bodies just the same.
     """
 
-    def __init__(self, app: ASGIApp, path: str = "/mcp", security=None) -> None:
+    def __init__(self, app: ASGIApp, path: str = "/mcp", security=None, tools: frozenset[str] = frozenset()) -> None:
         self.app = app
         self.path = path.rstrip("/")
+        self.tools = tools
         self.security = TransportSecurityMiddleware(security) if security else None
-        self.read_body = RequestBodyLimitMiddleware(self.admit, MAX_REQUEST_BODY_BYTES)
+        self.read_body = RequestBodyLimitMiddleware(self.log_tool_call, MAX_REQUEST_BODY_BYTES)
         self.active = 0
         self.active_large = 0
 
@@ -181,6 +207,27 @@ class AdmitRequests:
             await self.read_body(scope, receive, send)
         finally:
             self.active_large -= large
+
+    async def log_tool_call(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Write one line per tool call. A failed one is usually an HTTP 200, so an access log can't show it."""
+        entry: dict[str, Any] = {}
+        started = time.monotonic()
+
+        async def note_status(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                entry["status"] = message["status"]
+            await send(message)
+
+        logged = oauth.tool_call.set(entry)
+        try:
+            await self.admit(scope, receive, note_status)
+        finally:
+            oauth.tool_call.reset(logged)
+            if "tool" in entry:
+                # What the caller sent (arguments, unknown tool names) and error texts stay out: they can hold user data.
+                request_log.info(json.dumps({
+                    "kind": "request", **entry, "duration_ms": round((time.monotonic() - started) * 1000),
+                    "user_agent": Headers(scope=scope).get("user-agent", "")[:MAX_LOGGED_USER_AGENT]}))
 
     async def admit(self, scope: Scope, receive: Receive, send: Send) -> None:
         message = await receive()
@@ -211,6 +258,12 @@ class AdmitRequests:
                 if not refusal:
                     rpc = pydantic_core.from_json(body)
                     refusal = await oauth.admit(request, rpc)
+                    if refusal and isinstance(rpc, dict) and rpc.get("method") == "tools/call":
+                        params = rpc.get("params")
+                        name = params.get("name") if isinstance(params, dict) else None
+                        oauth.tool_call.get().update(
+                            tool=name if isinstance(name, str) and name in self.tools else "unknown",
+                            tool_code=_refusal_code(request, refusal))
             if (not refusal and not settings.oauth_resource and any(
                     h.lower().startswith(("bearer mshoa_", "bearer mshod_")) for h in Headers(scope=scope).getlist("authorization"))):
                 refusal = _error(401, -32001, "The OAuth connection is unavailable.", {"Cache-Control": "no-store"})
@@ -226,6 +279,26 @@ class AdmitRequests:
 
 class ArgumentLimitedServer(MCPServer):
     async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
+        """Note for the log which tool ran and the code it failed with."""
+        entry = oauth.tool_call.get()
+        if entry is None:  # Not over HTTP.
+            return await self._call_tool(name, arguments, context)
+        entry["tool"] = name if self._tool_manager.get_tool(name) else "unknown"
+        entry["tool_code"] = "unexpected_error"
+        try:
+            result = await self._call_tool(name, arguments, context)
+        except UnexpectedToolError:
+            raise
+        except ToolError:  # Tools return their own errors, so this is a refusal of the name or the arguments.
+            entry["tool_code"] = "invalid_argument"
+            raise
+        if getattr(result, "is_error", False):
+            entry["tool_code"] = _error_code(result)
+        else:
+            del entry["tool_code"]
+        return result
+
+    async def _call_tool(self, name: str, arguments: dict[str, Any], context: Any) -> Any:
         """Refuse a call with too many argument values before the SDK validates them.
 
         Validation reports every bad item of a list, and the SDK puts all of that into the error it returns and logs.
@@ -304,7 +377,8 @@ def create_http_app(server: MCPServer | None = None) -> Starlette:
         transport_security=security,
     )
     app.add_middleware(RefuseStreams)
-    app.add_middleware(AdmitRequests, security=security)
+    app.add_middleware(AdmitRequests, security=security,
+                       tools=frozenset(tool.name for tool in server._tool_manager.list_tools()))
     # Last added runs outermost, so this also covers every refusal above.
     app.add_middleware(OmitContentLength)
     return app
