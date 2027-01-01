@@ -507,13 +507,18 @@ def register(server: MCPServer) -> None:
         "input_assets": 'Asset Hub assets placed under /inputs: ["asset_id" or {"asset": id, "target_dir": dir}].',
         "max_price_per_hour": "Cap on the compute hourly rate in USD; storage and asset charges are separate.",
         "output_include": 'Globs of the /outputs files to upload, e.g. ["*.safetensors"]; omitted = every file.',
-        "project": ('An uploaded folder asset to run instead of `script`: {"asset": id, "entrypoint": "train.py", '
-                    '"requirements_path": "requirements.txt"}.'),
+        "project": ('Code to run instead of `script`, from an uploaded folder asset: {"asset": id, "entrypoint": "train.py", '
+                    '"requirements_path": "requirements.txt"}, or from GitHub: the same with "repo": link instead of '
+                    '"asset".'),
         "registry_login_id": "Saved registry login for a private `image`.",
     }
     _TASK_DOC = """`script` is Python source (max 256 KiB) run inside `image` (or a `template_id`); use print(..., flush=True) so output
 reaches the logs. Pass exactly one of `script` or `project` ({"asset": an uploaded folder asset, "entrypoint":
-"train.py", "requirements_path": "requirements.txt"}; `requirements` then adds extra packages). A private `image` needs
+"train.py", "requirements_path": "requirements.txt"}; `requirements` then adds extra packages). To run code from GitHub,
+give `project` a "repo" instead of "asset": a link to a repo, a branch (https://github.com/owner/name/tree/main) or a
+commit; the task runs the commit it points to at submit. A private repo needs a token that can read it: the user saves
+it as a secret in the console (Settings > Keys > Secrets), never in this chat, and you pass
+env {"GITHUB_TOKEN": "{{secret:NAME}}"}. A private `image` needs
 `registry_login_id`; a `template_id` brings its own. Pass exactly one of `gpu_model` (GPU task, optional
 `gpu_count`/`gpu_vram_gb`; gpus with rental_type "task" lists them) or `cpu_preset`
 (e.g. "micro-2c8g", "small-4c16g", "standard-8c32g"). `max_duration` seconds (900..172800) is a hard stop.

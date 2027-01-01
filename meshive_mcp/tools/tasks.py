@@ -298,7 +298,8 @@ def register(server: MCPServer) -> None:
         viewers), `input_assets` (with `paths`/`strip_prefix`),
         `project`, `output_bucket_id` (null = Meshive storage) and `webhook_url`. To run it again, pass image or
         template_id, hardware, args, env, webhook_url, the input assets (with target_dir, paths, strip_prefix; not
-        the one with is_project), the project (its asset_id as `asset`, entrypoint, requirements_path) and the output
+        the one with is_project), the project (its `repo`, a link to the commit that ran, or without one its
+        asset_id as `asset`; with entrypoint and requirements_path) and the output
         bucket to submit_task, with max_duration_seconds as `max_duration`, secret_env_keys as
         `secret_keys` and a null output_bucket_id as output_bucket "managed"; a secret value must come from the user.
         The first page of the list has `counts` (tasks per status). `compute_rate_per_hour`, `storage_rate_per_hour` and

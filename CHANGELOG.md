@@ -7,6 +7,10 @@ latest release; self-hosted images are published to Docker Hub as `meshive/meshi
 
 ### Added
 
+- **`submit_task` and `estimate_task` run code from GitHub**: `project` takes `repo`, a link to a repo, branch or commit,
+  instead of `asset`. A private repo is read with a token saved as a workspace secret, passed as
+  `env: {"GITHUB_TOKEN": "{{secret:NAME}}"}`. `tasks` shows the `repo`, `ref` and `commit` a task ran, and passing
+  that `repo` back runs the same commit again.
 - **The server logs one line per tool call**, as JSON from the logger `meshive_mcp.requests`: the tool, the HTTP status,
   the time it took, the client's user agent and, when the call failed, `tool_code` with the reason. Arguments, results
   and error texts are never logged.

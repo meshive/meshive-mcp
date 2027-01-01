@@ -344,6 +344,24 @@ async def test_task_preview_echoes_its_setup(mcp_client, fake, with_key, serving
     assert _calls(fake, "submit_task")[0][2]["project"] == project
 
 
+async def test_task_from_a_github_repo(mcp_client, fake, with_key):
+    args = {**_TASK, "project": {"repo": "https://github.com/owner/name/tree/main", "entrypoint": "train.py"},
+            "env": {"GITHUB_TOKEN": "{{secret:GH}}"}}
+    prev = _payload(await mcp_client.call_tool("submit_task", args))
+    assert prev["project"] == args["project"] and not _calls(fake, "submit_task")
+    await mcp_client.call_tool("submit_task", {**args, "confirm": True, "operation_id": OP})
+    sent = _calls(fake, "submit_task")[0][2]
+    assert sent["project"] == args["project"] and sent["env"] == args["env"]
+
+
+async def test_task_tools_say_how_to_run_a_repo_and_run_it_again(mcp_client):
+    tools = {t.name: t for t in (await mcp_client.list_tools()).tools}
+    for name in ("estimate_task", "submit_task"):
+        assert "github.com/owner/name" in tools[name].description and "GITHUB_TOKEN" in tools[name].description
+        assert '"repo"' in tools[name].input_schema["properties"]["project"]["description"]
+    assert "`repo`" in tools["tasks"].description
+
+
 # --- delete_tasks ----------------------------------------------------------------------------------------------------
 
 def _task(tid, status, phase=None, ws=WS):
