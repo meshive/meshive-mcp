@@ -267,7 +267,7 @@ _WatchedFolders = Annotated[list[Any] | None, Field(description=(
 _WatchedTemplateFolders = Annotated[dict[str, dict[str, Any]] | None, Field(description=(
     'Changes the template\'s output folders from the start, like the console\'s create screen: {"/outputs": '
     '{"enabled": false}} turns one off, {"/outputs": {"include": ["*.png"]}} uploads only matching files, and '
-    '{"/workspace/output": {"path": "/workspace/results"}} moves an output folder (its $MESHIVE_OUTPUT_DIR and '
+    '{"/workspace/output": {"path": "/workspace/results"}} moves an output folder (its $MESHIVE_SYS_OUTPUT_DIR and '
     "storage follow; output folders only)."))]
 _HarvestDestination = Annotated[dict[str, Any] | None, Field(description=(
     '{"mode": "user_s3", "credential_id": n} sends the uploaded files to the user\'s bucket instead of managed '
@@ -1273,7 +1273,7 @@ def register(server: MCPServer) -> None:
         """Replace a running pod's watched folders without restarting it. Read watched_folders first and send the WHOLE set back:
         `template` = {template folder path: {"enabled": bool, "include": [...] or null}} and `user` = [{"path", "include", "enabled", "include_existing"}].
         `expected_version` is the `revision` you read; a version conflict means someone else changed it — read again.
-        A running pod's template folder can't be moved: to save another folder instead, turn the template folder off and add the new path to `user` (the app keeps writing to $MESHIVE_OUTPUT_DIR, so tell the user to point the app there).
+        A running pod's template folder can't be moved: to save another folder instead, turn the template folder off and add the new path to `user` (the app keeps writing to $MESHIVE_SYS_OUTPUT_DIR, so tell the user to point the app there).
         Adding or turning on a folder can raise storage costs: uploaded files are stored and billed, and a folder outside the pod's storage can give the pod a new scratch disk, billed by size also while the pod is stopped. With confirm=false (default) such a change only returns a summary with the disk's price; call again with confirm=true and the returned `pod_name` after the user agreed.
         Removing or turning off applies immediately. To only stop uploads, turn a folder off: removing one outside the pod's storage also makes it open empty from the next start, while the files copied to the pod's scratch disk stay there, billed. Only the console can delete them, so pass on what `next_step` says about it."""
         async with meshive_client(ctx) as client:

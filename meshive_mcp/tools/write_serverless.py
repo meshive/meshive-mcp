@@ -630,8 +630,9 @@ To re-run a task, copy its settings from tasks(task=...); a secret env value can
         out = to_dict(est)
         out["workspace"] = ws
         out.update(echo)
-        out["next_step"] = ("Show the user the hourly price and `runtime_cost`, the compute cost if it runs the whole "
-                            "max_duration (storage is billed on top), then submit_task with confirm=true if they agree.")
+        out["next_step"] = ("Show the user the hourly price, `runtime_cost`, the compute cost if it runs the whole "
+                            "max_duration, and `disk_price_per_hour`, billed on top and more once the disks grow, then "
+                            "submit_task with confirm=true if they agree.")
         return out
 
     estimate_task.__doc__ = (estimate_task.__doc__ or "") + "\n" + _TASK_DOC
@@ -666,10 +667,11 @@ To re-run a task, copy its settings from tasks(task=...); a secret env value can
                 echo = await _task_echo(client, ws, image, template_id, registry_login_id, project, input_assets,
                                         output_bucket)
                 est = await call(client.estimate_task, name, script, workspace=ws, **kwargs)
-                runtime = getattr(est, "runtime_cost", None)
+                runtime, disks = getattr(est, "runtime_cost", None), getattr(est, "disk_price_per_hour", None)
+                on_top = f"plus {money.hourly(disks)}/hour for its disks" if disks is not None else "with storage billed on top"
                 cost = (f"up to {money.usd(est.max_cost)} for at most {max_duration}s" if est.max_cost is not None else
-                        f"about {money.usd(runtime)} of compute if it runs the whole {max_duration}s, with storage billed on "
-                        "top" if runtime is not None else
+                        f"about {money.usd(runtime)} of compute if it runs the whole {max_duration}s, {on_top}"
+                        if runtime is not None else
                         f"an amount that depends on the machine for at most {max_duration}s")
                 where = await place(client, ws)
                 return preview("submit_task", {"estimate": to_dict(est), "workspace": ws, **where["fields"],

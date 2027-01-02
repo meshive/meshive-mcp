@@ -77,7 +77,7 @@ _SPARSE_FIELDS: dict[str, set[str]] = {
     "WatchedFolder": {"status", "failed", "problems", "last_scan_at", "outside_storage", "kept_on_stop"},
     "WatchedFolders": {"paused", "last_error"}, "Credit": {"depleted_at", "deletion_scheduled_at"},
     "DiskMove": {"hold_price_per_hour", "failure_code", "failure_message"}, "DiskHealthIssue": {"top_paths"},
-    "TaskEstimate": {"runtime_cost"}, "WorkspaceBilling": {"disk_moves"}}
+    "TaskEstimate": {"runtime_cost", "disk_price_per_hour"}, "WorkspaceBilling": {"disk_moves"}}
 # Prices per million tokens (the shared catalog): 4 decimals, see money.per_million.
 _PER_MILLION_FIELDS_BY_CLASS: dict[str, set[str]] = {
     "SharedModel": {"price_per_1m_input_tokens", "price_per_1m_output_tokens"}}
@@ -90,8 +90,8 @@ _KEEP_REPLAYED_FALSE = {"ActivityEvent"}
 # Hourly rates have the same field name in every dataclass → decided by the name alone (3 decimals, like the console).
 # current_price_per_hour is the rate before an edit (pod and storage update estimates).
 _HOURLY_FIELDS = {"price_per_hour", "storage_rate_per_hour", "price_cap_per_hour", "current_price_per_hour",
-                  # A task's hourly price split into compute and its own disk.
-                  "compute_rate_per_hour", "total_rate_per_hour",
+                  # A task's hourly price split into compute and its own disk, and what its disks start at.
+                  "compute_rate_per_hour", "total_rate_per_hour", "disk_price_per_hour",
                   # A pod moving with its disks: the disks on both machines, and holding the new machine.
                   "disk_rate_per_hour", "hold_price_per_hour"}
 # Hourly unit prices whose names don't say "per_hour" → checked together with the dataclass name. The console's CPU

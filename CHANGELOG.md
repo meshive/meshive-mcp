@@ -25,7 +25,8 @@ latest release; self-hosted images are published to Docker Hub as `meshive/meshi
   the folders a stop would empty.
 - `account` shows when a depleted account's pods and volumes are deleted (`credit.deletion_scheduled_at`), and `assets`
   when its stored assets are.
-- `submit_task` asks with the compute cost of the full run instead of "an amount that depends on the machine".
+- `submit_task` asks with the compute cost of the full run and the hourly price of its disks instead of "an amount that
+  depends on the machine".
 - `pods` with `include_metrics` warns from 75% of the system disk, and `machines` says which folders of a full system disk
   must never be deleted.
 - `disk_move` and `is_moving` report a pod or volume that is moving to another machine with its disks.

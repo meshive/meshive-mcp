@@ -182,6 +182,8 @@ async def test_deploy_preview_says_where_outputs_go(mcp_client, fake, with_key, 
 
 @pytest.mark.parametrize("estimate, said", [
     ({"resources": {"estimated_runtime_compute_cost_usd": "1.38"}}, "about $1.38 of compute if it runs the whole 7200s"),
+    ({"resources": {"estimated_runtime_compute_cost_usd": "1.38"}, "diskPricePerHourUsd": "0.00312"},
+     "if it runs the whole 7200s, plus $0.003/hour for its disks?"),
     ({"resources": {}}, "an amount that depends on the machine for at most 7200s")])
 async def test_submit_preview_says_what_the_full_run_costs(mcp_client, fake, with_key, estimate, said):
     def setup(inst):
