@@ -734,8 +734,9 @@ DISK_NOTE = (" If /data/results is outside the pod's storage, the pod also gets 
              "also while the pod is stopped.")
 HAS_DISK = {**NEW_DISK, "keptOnStop": True, "folderDisk": {**NEW_DISK["folderDisk"], "exists": True, "sizeGib": 27.0,
                                                            "removal": "at_stop"}}
-STAYS_NOTE = (" Removing /data/results only stops uploads: files already copied to the pod's scratch disk stay there, and "
-              "the disk stays billed while it holds them.")
+STAYS_NOTE = (" Without /data/results in the list, that folder opens empty from the pod's next start: files already copied to "
+              "its scratch disk stay there, out of sight, until you add it again, and the disk stays billed while it holds "
+              "them. To only stop uploads, turn it off instead.")
 CONSOLE_NOTE = (" Only the console can delete them: add the folder again under Folders to save on the pod's Data flow tab "
                 "and save, then remove it there and choose Remove and delete files.")
 
@@ -767,9 +768,18 @@ async def test_saving_a_folder_says_what_a_new_disk_costs(mcp_client, fake, with
     assert not _calls(fake, "set_watched_folders")
 
 
+async def test_saving_a_folder_says_when_a_stop_would_empty_it(mcp_client, fake, with_key):
+    _watched(fake, {**NEW_DISK, "folderDisk": None})            # this machine can't make a disk for it
+    prev = await _set_folders(mcp_client, ["/data/results"])
+    assert prev["question"].endswith("If /data/results is outside the pod's storage, a stop empties the folder: only the files "
+                                     "already saved to Assets remain.")
+    done = await _set_folders(mcp_client, [{"path": "/data/results", "enabled": False}], operation_id="test-operation-0008")
+    assert done["revision"] == 5                                # nothing new is billed, so there is nothing to ask
+
+
 @pytest.mark.parametrize("outside", [
-    None, {**NEW_DISK, "folderDisk": None}, {**NEW_DISK, "keptOnStop": True}, HAS_DISK,
-], ids=["an older server", "no disk can be made", "another disk keeps it", "it has the disk"])
+    None, {**NEW_DISK, "keptOnStop": True}, HAS_DISK,
+], ids=["an older server", "another disk keeps it", "it has the disk"])
 async def test_saving_a_folder_says_nothing_about_a_disk_it_does_not_make(mcp_client, fake, with_key, outside):
     _watched(fake, outside)
     prev = await _set_folders(mcp_client, ["/data/results"])

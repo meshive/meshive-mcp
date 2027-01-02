@@ -206,7 +206,7 @@ async def test_buckets_browse_pages_with_a_cursor_tied_to_its_folder(mcp_client,
 
 
 @pytest.mark.parametrize("error, code, step", [
-    (_api_error(MeshiveAPIError, 400, "Storage Credential Error"), "bucket_access_failed", "Settings → Storage"),
+    (_api_error(MeshiveAPIError, 400, "Storage Credential Error"), "bucket_access_failed", "Storage › Buckets"),
     (_api_error(NotFoundError, 404, "Storage Credential Not Found"), "not_found", "without `bucket`"),
     (RateLimitError(429, "Too many", retry_after=9.0), "rate_limited", "9s"),
 ])
@@ -362,8 +362,9 @@ async def test_export_asset_to_hugging_face_warns_when_public(mcp_client, fake, 
     body = _payload(await mcp_client.call_tool("export_asset", {"asset": "asset_abc", "hf_repo": "me/renders",
                                                                 "hf_token_id": 4, "private": False}))
     assert body["destination"]["repo_url"] == "https://huggingface.co/me/renders"
-    assert body["destination"]["visibility"] == "PUBLIC" and "PUBLIC: anyone" in " ".join(body["warnings"])
-    assert "(PUBLIC)?" in body["question"] and not _calls(fake, "upload_asset_to_hf")
+    assert body["destination"]["visibility"] == "PUBLIC if the repo is new; an existing repo keeps its own"
+    assert "PUBLIC: anyone" in " ".join(body["warnings"]) and "in a public one these files are public" in " ".join(body["warnings"])
+    assert "(PUBLIC if the repo is new; an existing repo keeps its own)?" in body["question"] and not _calls(fake, "upload_asset_to_hf")
     done = _payload(await mcp_client.call_tool("export_asset", {
         "asset": "asset_abc", "hf_repo": "me/renders", "hf_token_id": 4, "private": False, "confirm": True,
         "workspace": WS, "operation_id": body["operation_id"]}))
@@ -418,7 +419,7 @@ async def test_adding_files_round_trips_an_opaque_upload_id(mcp_client, fake, wi
 
     done = _payload(await mcp_client.call_tool("finish_upload", {"upload_id": body["upload_id"]}))
     assert ("complete_asset_file_upload", ("asset_abc", "ub_1", UPLOAD_TOKEN), {}) in fake["last"].calls
-    assert done["added_file_count"] == 1 and done["total_file_count"] == 13 and "next start" in done["next_step"]
+    assert done["added_file_count"] == 1 and done["total_file_count"] == 13 and "next start" not in done["next_step"]
     cancelled = _payload(await mcp_client.call_tool("finish_upload", {"upload_id": body["upload_id"], "cancel": True}))
     assert cancelled["cancelled"] is True
     assert ("abort_asset_file_upload", ("asset_abc", "ub_1", UPLOAD_TOKEN), {}) in fake["last"].calls

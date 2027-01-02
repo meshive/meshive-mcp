@@ -250,7 +250,6 @@ async def test_update_asset_says_a_replayed_answer(mcp_client, fake, with_key, a
 @pytest.mark.parametrize("exc,code,step", [
     (_api_error(ConflictError, 409, "Asset Name Conflict", conflictingName="renders"), "name_taken",
      "include_catalog=true"),
-    (_api_error(MeshiveAPIError, 400, "Output Type Is Immutable"), "asset_type_locked", "change only the name"),
     (_api_error(MeshiveAPIError, 400, "Asset Not Editable"), "asset_not_editable", "can't be changed"),
     (_api_error(MeshiveAPIError, 400, "Invalid Name"), "invalid_argument", "1-255 characters"),
     (_api_error(MeshiveAPIError, 400, "Invalid Asset Type"), "invalid_argument", "no asset can be made an output"),

@@ -113,8 +113,8 @@ async def test_delete_preview_names_the_local_storage_it_deletes_and_the_one_it_
     body = payload(await mcp_client.call_tool("delete_pod", {"pod": "trainer", "delete_local_storages": ["scratch"]}))
     question = body["question"]
     assert question == ("Delete pod 'trainer' (running) and its local volume 'scratch' (10 GiB) with all data on it? "
-                        "This cannot be undone. Its local volume 'cache' (50 GiB) is kept and stays billed until it "
-                        "is deleted."), question
+                        "This cannot be undone. This erases every file that isn't on attached storage. Its local volume "
+                        "'cache' (50 GiB) is kept and stays billed until it is deleted."), question
     assert "delete_local_storages" not in question, "agent instructions belong in next_step, not in the user's question"
     assert "add it to `delete_local_storages`" in body["next_step"]
     assert "datasets" not in question, "network storage survives the pod and isn't a local volume"
@@ -128,7 +128,8 @@ async def test_delete_preview_names_the_local_storage_it_deletes_and_the_one_it_
     both = payload(await mcp_client.call_tool(
         "delete_pod", {"pod": A, "delete_local_storages": ["scratch", "cache"]}))
     assert both["question"] == ("Delete pod 'trainer' (running) and its local volumes 'scratch' (10 GiB) and "
-                                "'cache' (50 GiB) with all data on them? This cannot be undone.")
+                                "'cache' (50 GiB) with all data on them? This cannot be undone. This erases every file that "
+                                "isn't on attached storage.")
     assert "add it to" not in both["next_step"]
 
 

@@ -247,6 +247,25 @@ async def test_schedule_maintenance_conflicts_have_their_codes(mcp_client, fake,
 
 # --- maintenance_window ----------------------------------------------------------------------------------------------
 
+def _in_maintenance(fake):
+    """A machine whose window is open is in MAINTENANCE; only then can the window be ended by hand."""
+    def setup(inst):
+        listed = inst.list_machines
+
+        async def list_machines():
+            machines = await listed()
+            machines[0].status = "MAINTENANCE"
+            return machines
+        inst.list_machines = list_machines
+    fake["setup"] = setup
+
+
+async def test_a_window_whose_machine_dropped_out_cannot_be_ended_by_hand(mcp_client, fake, with_key):
+    result, body = await _call(mcp_client, "maintenance_window", {"maintenance_id": 8, "action": "end"})
+    assert result.is_error and body["code"] == "maintenance_state" and body["machine_status"] == "ONLINE"
+    assert "closes by itself at its end time" in body["next_step"] and "extend" not in body["next_step"]
+
+
 @pytest.mark.parametrize("mid,action,extra,says", [
     (7, "cancel", {}, ["removed for good", "emailed that it's cancelled"]),
     (7, "edit", {"start": "2026-11-12T09:00:00Z", "reason": "DIMMs"},
@@ -260,6 +279,8 @@ async def test_schedule_maintenance_conflicts_have_their_codes(mcp_client, fake,
     (12, "cancel", {}, ["'Disk' on 'spare'"]),
 ])
 async def test_maintenance_window_previews_say_what_the_action_does(mcp_client, fake, with_key, mid, action, extra, says):
+    if action == "end":
+        _in_maintenance(fake)
     body = _payload(await mcp_client.call_tool("maintenance_window", {"maintenance_id": mid, "action": action, **extra}))
     assert body["confirmed"] is False and body["action"] == "maintenance_window", body
     assert body["change"] == {"action": action, **extra} and body["window"]["id"] == mid

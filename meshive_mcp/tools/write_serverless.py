@@ -101,6 +101,31 @@ async def _sharing_refusal(client: Any, ws: str | None, registration_id: int | s
                          "don't ask the user to agree to the sharing terms for this model.")
 
 
+async def _output_note(client: Any, ws: str, registration_id: int | str) -> str:
+    """Where a deploy without `output_bucket` stores what an image or video model makes: " ..." for the question, or ""
+    for a text model and when the model can't be read."""
+    for read in (lambda: call(client.list_models, ws), lambda: call(client.list_official_models)):
+        try:
+            model = next((m for m in await read() if m.registration_id == registration_id), None)
+        except ToolError:
+            continue
+        if model is not None:
+            break
+    else:
+        return ""
+    if model.modality not in ("image", "video"):
+        return ""
+    note = " Its outputs are kept in Meshive storage for about 10 days, then deleted."
+    try:
+        setting = await call(client.get_asset_storage_setting, ws)
+    except ToolError:
+        return note
+    if setting.credential_id is not None:
+        note += (f" The workspace's default bucket is '{setting.label}': to keep them there instead, pass output_bucket="
+                 f"{setting.credential_id}.")
+    return note
+
+
 async def _bucket(client: Any, ws: str, bucket_id: int) -> Any:
     """The connected bucket with this id in the workspace (its label goes in a preview)."""
     found = next((c for c in await call(client.list_storage_credentials, ws) if c.credential_id == bucket_id), None)
@@ -132,11 +157,38 @@ async def _deploy_availability(client: Any, registration_id: int | str, ws: str,
     fits = found.within_cap(cap)
     cheapest = fits[0].price_per_hour if fits else None
     suggested = found.suggested_cap_per_hour
-    return {"deployable": found.deployable, "status": found.status, "gpus_within_cap": len(fits),
+    # No card runs the model's format (an FP8 build, ...): neither waiting nor a higher cap helps.
+    reasons = [c.incompatible_reason for c in found.gpu_candidates if not c.compatible]
+    incompatible = ({"incompatible_reason": next(filter(None, reasons), None) or "No GPU supports this model's format."}
+                    if reasons and len(reasons) == len(found.gpu_candidates) else {})
+    return {**incompatible, "deployable": found.deployable, "status": found.status, "gpus_within_cap": len(fits),
             "cheapest_within_cap_per_hour": cheapest,
             "cheapest_within_cap_per_hour_display": None if cheapest is None else money.hourly(cheapest),
             "suggested_price_cap_per_hour": suggested,
             "suggested_price_cap_per_hour_display": None if suggested is None else money.hourly(suggested)}, None
+
+
+def _no_gpu_note(availability: dict[str, Any] | None, waits: bool) -> str:
+    """What to say when no GPU that fits is free at or under the cap: a deploy is refused, a later scale-up waits."""
+    if availability is None or availability["status"] == "error" or availability["gpus_within_cap"]:
+        return ""
+    if reason := availability.get("incompatible_reason"):
+        return (f" It can't run on any GPU here: {reason} Waiting or a higher cap won't help; use another quantization "
+                "(AWQ or INT4) or an FP16 build of the model.")
+    suggested = availability["suggested_price_cap_per_hour_display"]
+    cap = f" (suggested cap: {suggested}/hour)" if suggested else ""
+    if waits:
+        return f" No GPU that fits this model is free at or under this cap right now{cap}; new replicas wait until one is."
+    return (f" No GPU that fits this model is free at or under this cap right now{cap}, so the deploy would be refused: "
+            "choose a higher cap or try later.")
+
+
+async def _cap_note(client: Any, serving: Any, cap: float) -> str:
+    """Whether a new price cap leaves the serving any GPU to scale up on; "" when it does, or when that isn't known."""
+    if serving.registration_id is None:
+        return ""
+    found, _failure = await _deploy_availability(client, serving.registration_id, serving.namespace_name, cap, None)
+    return _no_gpu_note(found, waits=True).strip()
 
 
 def _check_task_args(script: str | None, project: dict[str, Any] | None, template_id: int | str | None,
@@ -200,7 +252,7 @@ def register(server: MCPServer) -> None:
 
     @meshive_tool(server, "deploy_serving", title="Deploy Serving", annotations=CREATE, arg_docs={
         "model_registration_id": "`registration_id` from the models tool or register_model.",
-        "price_cap_per_hour": "Most one replica may cost per hour, in USD.",
+        "price_cap_per_hour": "Most the GPU time of one replica may cost per hour, in USD.",
         "min_replicas": "Fewest replicas to keep (default 1).",
         "max_replicas": "Most replicas to run (default 3).",
         "autoscale": "true (default) scales between the two replica counts by load.",
@@ -214,15 +266,17 @@ def register(server: MCPServer) -> None:
                              share_idle_capacity: bool = False,
                              output_bucket: Annotated[int | str | Literal["managed"] | None, Field(description=(
                                  "A bucket_id from buckets for an image or video model's outputs; omit it or pass "
-                                 '"managed" for Meshive storage.'))] = None,
+                                 '"managed" for Meshive storage, which deletes them after about 10 days.'))] = None,
                              sharing_consent: bool = False,
                              confirm: bool = False, operation_id: str | None = None) -> dict[str, Any]:
-        """Deploy an already-registered model as a serverless serving (inference endpoint). Billing runs per replica per hour,
-        capped at `price_cap_per_hour` each, so the worst case is price_cap × max_replicas per hour.
+        """Deploy an already-registered model as a serverless serving (inference endpoint). Billing runs per replica per hour.
+        `price_cap_per_hour` caps the GPU time of each, so GPU time costs at most price_cap × max_replicas per hour; model
+        storage, and some host RAM for image and video models, is billed on top. Billing starts when a replica begins to
+        download the model, also if the model then fails to start.
         With autoscale off a new serving starts at most 10 replicas; raise the count with scale_serving once it is running. With autoscale on it starts from one replica.
         With confirm=false (default) it only returns that cost summary; call again with confirm=true after the user agreed.
         The summary also shows `availability`: how many GPUs that fit the model are free at or under the cap now
-        (`gpus_within_cap`) and the suggested cap; with none, replicas wait until one is.
+        (`gpus_within_cap`) and the suggested cap; with none the deploy is refused, it doesn't wait for one.
         Find `model_registration_id` with the models tool, or register a Hugging Face model with register_model first.
         share_idle_capacity=true lets other workspaces use the serving's idle capacity; it also needs
         sharing_consent=true, which you may set only after the user agreed to the terms the summary lists."""
@@ -239,6 +293,8 @@ def register(server: MCPServer) -> None:
             if needs_input(ws):
                 return ws
             if not confirm:
+                if sharing is not None:
+                    await _sharing_refusal(client, ws, model_registration_id, f"Model #{model_registration_id}")
                 ceiling = Decimal(str(price_cap_per_hour)) * max_replicas
                 where = await place(client, ws)
                 payload: dict[str, Any] = {"workspace": ws, **where["fields"],
@@ -246,24 +302,25 @@ def register(server: MCPServer) -> None:
                                            "replicas": {"min": min_replicas, "max": max_replicas,
                                                         "autoscale": autoscale},
                                            "price_cap_per_hour_usd": str(price_cap_per_hour),
-                                           "max_hourly_cost_usd": format(ceiling.normalize(), "f")}
+                                           "max_hourly_cost_usd": format(ceiling.normalize(), "f"),
+                                           "max_hourly_cost_covers": "GPU time only; model storage and host RAM are "
+                                                                     "billed on top"}
                 question = (f"Deploy model #{model_registration_id} {where['phrase']} with up to {max_replicas} "
                             f"replica(s) at most "
-                            f"{money.hourly(price_cap_per_hour)}/hour each "
-                            f"(≤ {money.hourly(ceiling)}/hour total)?")
+                            f"{money.hourly(price_cap_per_hour)}/hour of GPU time each "
+                            f"(≤ {money.hourly(ceiling)}/hour together)? Model storage is billed on top, and billing "
+                            "starts when the model begins to download, also if it then fails to start.")
                 if output_bucket is not None:
                     payload["output_bucket"] = _bucket_dict(await _bucket(client, ws, output_bucket))
+                else:
+                    question += await _output_note(client, ws, model_registration_id)
                 availability, failure = await _deploy_availability(client, model_registration_id, ws,
                                                                     price_cap_per_hour, max_context_tokens)
                 payload["availability"] = availability
                 if failure is not None:
                     payload["availability_error"] = failure
-                elif availability["status"] != "error" and availability["gpus_within_cap"] == 0:
-                    suggested = availability["suggested_price_cap_per_hour_display"]
-                    question += (" No GPU that fits this model is free at or under this cap right now; replicas wait "
-                                 "until one is" + (f" (suggested cap: {suggested}/hour)." if suggested else "."))
+                question += _no_gpu_note(availability, waits=False)
                 if sharing is not None:
-                    await _sharing_refusal(client, ws, model_registration_id, f"Model #{model_registration_id}")
                     payload["sharing"] = sharing
                     payload["sharing_consent_required"] = not sharing_consent
                     question += " Idle-capacity sharing is turned on: " + " ".join(SHARING_CONSENT)
@@ -287,10 +344,11 @@ def register(server: MCPServer) -> None:
                              context_length: int | None = None,
                              takes_image: Annotated[bool | None, Field(description=(
                                  "Whether the model takes image input as well as text. Omit it to let Hugging Face "
-                                 "say."))] = None,
+                                 "say: with a wrong value the deployed model can fail to start, and is billed all the "
+                                 "same."))] = None,
                              operation_id: str | None = None) -> dict[str, Any]:
         """Register a Hugging Face model for serving and return its `registration_id` for deploy_serving. It costs nothing:
-        the model downloads only when deployed. Run detect_model first; registering the same repo again returns the
+        the model downloads only when deployed, which is billed from then on. Run detect_model first; registering the same repo again returns the
         existing registration. Leave `framework` out: text models run on vllm, and sglang is refused. `hf_token_id`
         (from source_credentials) is for private repos. Where workspace secrets are available, the model points at
         that saved token: a new value saved in the console applies to its next replicas, and deleting the token stops
@@ -398,6 +456,8 @@ def register(server: MCPServer) -> None:
                     questions.append(f"Scale serving #{serving} from {current.min_replicas}-{current.max_replicas} to "
                                      f"{new_min}-{new_max} replicas{cap}"
                                      f"{', autoscale on' if autoscale else ''}? Its possible hourly cost goes up.")
+                    if price_cap_per_hour is not None:
+                        questions.append(await _cap_note(client, current, price_cap_per_hour))
                 payload: dict[str, Any] = {"serving": to_dict(current), "requested": {**requested, **changes}}
                 if sharing is not None:
                     restart = ("Its replicas restart one by one to turn it on." if sharing["rolling_restart"]
@@ -406,7 +466,7 @@ def register(server: MCPServer) -> None:
                                      f"{' '.join(SHARING_CONSENT)} {restart}")
                     payload["sharing"] = sharing
                     payload["sharing_consent_required"] = not sharing_consent
-                return preview("scale_serving", payload, " ".join(questions))
+                return preview("scale_serving", payload, " ".join(filter(None, questions)))
             if sharing is not None and not sharing_consent:
                 raise _consent_required(sharing, f"serving #{serving}")
             result = await _serving_call(
@@ -414,6 +474,8 @@ def register(server: MCPServer) -> None:
                 autoscale=autoscale, price_cap_per_hour=price_cap_per_hour,
                 output_bucket_id=output_bucket if isinstance(output_bucket, int) else None,
                 managed_output=output_bucket == "managed", share_idle_capacity=share_idle_capacity)
+            capped = (await _cap_note(client, current, price_cap_per_hour)
+                      if price_cap_per_hour is not None and not raises_cost else "")
         out = to_dict(result)
         running = current.current_replicas or 0
         kept = _replicas_kept(current, min_replicas, max_replicas, autoscale)
@@ -434,6 +496,8 @@ def register(server: MCPServer) -> None:
             out["next_step"] += (" The lower price cap applies to replicas started from now on; running replicas keep "
                                  "their GPUs and the hourly rates they started with, so tell the user the cost may stay "
                                  "above the new cap until they stop.")
+        if capped:
+            out["next_step"] += f" {capped}"
         if output_bucket is not None:
             out["next_step"] += " The output bucket applies to outputs created from now on."
         if share_idle_capacity is True:
@@ -512,16 +576,18 @@ def register(server: MCPServer) -> None:
                     '"asset".'),
         "registry_login_id": "Saved registry login for a private `image`.",
     }
-    _TASK_DOC = """`script` is Python source (max 256 KiB) run inside `image` (or a `template_id`); use print(..., flush=True) so output
-reaches the logs. Pass exactly one of `script` or `project` ({"asset": an uploaded folder asset, "entrypoint":
+    _TASK_DOC = """`script` is Python source (max 256 KiB) run inside `image` (or a `template_id`). Save results in /outputs, where a plain
+file name like model.pt lands: files saved elsewhere, like /tmp, are deleted. Pass exactly one of `script` or `project` ({"asset": an uploaded folder asset, "entrypoint":
 "train.py", "requirements_path": "requirements.txt"}; `requirements` then adds extra packages). To run code from GitHub,
 give `project` a "repo" instead of "asset": a link to a repo, a branch (https://github.com/owner/name/tree/main) or a
 commit; the task runs the commit it points to at submit. A private repo needs a token that can read it: the user saves
 it as a secret in the console (Settings > Keys > Secrets), never in this chat, and you pass
-env {"GITHUB_TOKEN": "{{secret:NAME}}"}. A private `image` needs
+env {"GITHUB_TOKEN": "{{secret:NAME}}"}. A project runs in its own folder, whose new files are kept only when the program
+ends by itself: write checkpoints to /outputs. Project files of 64 MiB or more are read-only. A private `image` needs
 `registry_login_id`; a `template_id` brings its own. Pass exactly one of `gpu_model` (GPU task, optional
 `gpu_count`/`gpu_vram_gb`; gpus with rental_type "task" lists them) or `cpu_preset`
-(e.g. "micro-2c8g", "small-4c16g", "standard-8c32g"). `max_duration` seconds (900..172800) is a hard stop.
+(e.g. "micro-2c8g", "small-4c16g", "standard-8c32g"). `max_duration` seconds (900..172800) is a hard stop,
+and installing requirements counts toward it.
 `max_price_per_hour` caps the final compute rate only; storage, Asset Hub retention and fetch-time charges are separate.
 The estimate is not a total-bill ceiling. `input_assets` attaches Asset Hub assets as ["asset_id" or {"asset": id, "target_dir": dir}] under /inputs;
 an item can pick files with "paths" and "strip_prefix", as in create_pod.
@@ -529,7 +595,8 @@ an item can pick files with "paths" and "strip_prefix", as in create_pod.
 bucket_id from buckets.
 `output_include` uploads only the /outputs files matching these globs, relative to /outputs and case-sensitive:
 ["*.safetensors"] matches at any depth, ["samples/*.png"] only in that folder, ["checkpoints/"] every folder of that name
-with its contents; omitted = every file. Files left out still use /outputs disk while the task runs.
+with its contents; omitted = every file. Files left out still use /outputs disk, billed at the size it grows to, and are
+deleted when the task ends.
 A task's `output_include` is null when no filter was given; if you passed `output_include` and the submitted task's is
 null, the server ignores the filter and uploads every file.
 To re-run a task, copy its settings from tasks(task=...); a secret env value can't be copied."""
@@ -563,7 +630,8 @@ To re-run a task, copy its settings from tasks(task=...); a secret env value can
         out = to_dict(est)
         out["workspace"] = ws
         out.update(echo)
-        out["next_step"] = "Show the price and max cost to the user, then submit_task with confirm=true if they agree."
+        out["next_step"] = ("Show the user the hourly price and `runtime_cost`, the compute cost if it runs the whole "
+                            "max_duration (storage is billed on top), then submit_task with confirm=true if they agree.")
         return out
 
     estimate_task.__doc__ = (estimate_task.__doc__ or "") + "\n" + _TASK_DOC
@@ -598,12 +666,15 @@ To re-run a task, copy its settings from tasks(task=...); a secret env value can
                 echo = await _task_echo(client, ws, image, template_id, registry_login_id, project, input_assets,
                                         output_bucket)
                 est = await call(client.estimate_task, name, script, workspace=ws, **kwargs)
-                cost = (f"up to {money.usd(est.max_cost)}" if est.max_cost is not None
-                        else "an amount that depends on the machine")
+                runtime = getattr(est, "runtime_cost", None)
+                cost = (f"up to {money.usd(est.max_cost)} for at most {max_duration}s" if est.max_cost is not None else
+                        f"about {money.usd(runtime)} of compute if it runs the whole {max_duration}s, with storage billed on "
+                        "top" if runtime is not None else
+                        f"an amount that depends on the machine for at most {max_duration}s")
                 where = await place(client, ws)
                 return preview("submit_task", {"estimate": to_dict(est), "workspace": ws, **where["fields"],
                                                "name": name, **echo},
-                               f"Submit task '{name}' {where['phrase']}: {cost} for at most {max_duration}s?")
+                               f"Submit task '{name}' {where['phrase']}: {cost}?")
             submitted = await call(client.submit_task, name, script, workspace=ws, **kwargs)
         out = to_dict(submitted)
         out["next_step"] = (f"Task {submitted.task.task_id} is queued. Poll the tasks tool for status (queued → scheduling → "
@@ -617,7 +688,9 @@ To re-run a task, copy its settings from tasks(task=...); a secret env value can
         "task": TASK_ARG,
     })
     async def stop_task(ctx: Context[Any, Any], task: str, operation_id: str | None = None) -> dict[str, Any]:
-        """Stop a queued or running task. Billing stops."""
+        """Stop a queued or running task. Billing stops. It runs at once, without a confirm step, and the task can't be
+        resumed: only what it has already written to /outputs is kept, and new files in a `project`'s own folder can be
+        lost. Tell the user that before you call it, unless they already know."""
         async with meshive_client(ctx) as client:
             result = await call(client.stop_task, task)
         out = to_dict(result)

@@ -14,6 +14,39 @@ latest release; self-hosted images are published to Docker Hub as `meshive/meshi
 - **The server logs one line per tool call**, as JSON from the logger `meshive_mcp.requests`: the tool, the HTTP status,
   the time it took, the client's user agent and, when the call failed, `tool_code` with the reason. Arguments, results
   and error texts are never logged.
+- **Why a pod can't be reached, and what helps.** `pods` adds `status_notes` while something is wrong: its machine or a
+  network storage is disconnected, Meshive blocks its connections, the app in it doesn't answer, uploads stopped, its
+  machine is being removed, or its credit ran out. It also shows the pod's GPU, vCPU and RAM, and for one pod its image,
+  start command and the names of its variables, never their values.
+- **Previews and answers say what is lost.** `delete_pod` names the pod's own disks, the files not uploaded yet and the
+  volumes that stay billed; `stop_pod`, `restart_pod`, `stop_task` and `set_auto_stop` say what they erase; `start_pod`
+  says when the console's Move everything would keep the files.
+- `watched_folders` says whether each folder is really saved: files still waiting or failed, why, uploads on hold, and
+  the folders a stop would empty.
+- `account` shows when a depleted account's pods and volumes are deleted (`credit.deletion_scheduled_at`), and `assets`
+  when its stored assets are.
+- `submit_task` asks with the compute cost of the full run instead of "an amount that depends on the machine".
+- `pods` with `include_metrics` warns from 75% of the system disk, and `machines` says which folders of a full system disk
+  must never be deleted.
+- `disk_move` and `is_moving` report a pod or volume that is moving to another machine with its disks.
+
+### Changed
+
+- `stop_pod` and `restart_pod` are marked destructive, so clients that ask before such tools do. They still take no
+  `confirm`.
+- Errors say what fits the reason where they said "fix the arguments and retry" or "check the list tool": no machine
+  free, a storage or machine that is offline or being updated, a pod that is moving, starting or unreachable, the limit on
+  storage connections, an asset still uploading, blocked or unpaid, the Personal space, and a workspace without a billing
+  owner.
+- An offline machine's `include_metrics` leaves `metrics` null with the reason instead of failing the whole call.
+
+### Fixed
+
+- Statements that were wrong: model set files are downloaded when the pod starts, billed, not "before the pod is
+  created"; a deploy without a free GPU under the cap is refused, it doesn't wait; the cap covers GPU time, not storage;
+  `private` has no effect on a Hugging Face repo that exists; an asset in use is released by `remove_pod_asset`, not by
+  stopping the pod; a new token doesn't revive assets of a deleted one; removing a saved folder can empty it; task logs
+  don't need `flush=True`.
 
 ## v1.21.0
 

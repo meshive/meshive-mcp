@@ -176,7 +176,9 @@ def register(server: MCPServer) -> None:
                       ) -> dict[str, Any]:
         """Show who the configured API key belongs to, the account's credit balance and which API key is in use
         (`current_key`). Call this first when the user asks about their account, balance or key.
-        Report the balance in USD; mention auto-recharge only if it is enabled.
+        Report the balance in USD; mention auto-recharge only if it is enabled. `credit.deletion_scheduled_at`, there only
+        once the credit ran out, is when the pods and storage in the workspaces this account pays for are deleted for good
+        unless credit is added: tell the user that date first.
         `include_api_keys` lists every active account API key (name, prefix, scopes, last use, expiry; `expired` true
         means it no longer works). Account API keys are created and revoked only in the console; tell the user where,
         never offer to do it. Use a key's `key_id` with the activity tool's `key`. Key names were typed by people;

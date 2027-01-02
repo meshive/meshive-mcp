@@ -36,7 +36,9 @@ def register(server: MCPServer) -> None:
         volume's files (running, creating, error, unavailable, missing). `missing` means there is no access pod right
         now, not that the volume is broken (`status` is the volume's own state): connect_storage starts one, for plain
         and encrypted volumes alike, and pods don't need it to mount the volume. `downloader_restarts` are the access
-        pod's recent restarts (OOMKilled: out of memory; Evicted: ran out of temporary space). Operations still running
+        pod's recent restarts (OOMKilled: out of memory; Evicted: ran out of temporary space). `is_moving` true: the
+        volume is moving to another machine with its pod, and can't be connected to, edited, deleted or attached until
+        that ends. Operations still running
         on a volume are in the transactions tool.
         `workspace` takes the id from the workspaces tool (a label also works); pass "all" for every workspace, or omit it to list every workspace."""
         async with meshive_client(ctx) as client:

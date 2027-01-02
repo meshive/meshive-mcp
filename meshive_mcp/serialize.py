@@ -40,8 +40,11 @@ _DROP_BY_CLASS: dict[str, set[str]] = {"Credit": {"paid_balance", "bonus_balance
                                        # preview that serializes the whole Pod. The restart count goes with the last
                                        # exit and the create transaction with a pod that has no record yet, so items
                                        # carry none of them as a null.
+                                       # What it runs (its image, command and variable names) is long and can come
+                                       # from other members, so only the pods tool shows it, for one pod.
                                        "Pod": {"recent_exits", "last_exit", "restart_count", "creation_failure",
-                                               "creation_failure_reason", "transaction_id"},
+                                               "creation_failure_reason", "transaction_id", "image", "command", "args",
+                                               "envs"},
                                        # A task's script and requirements were written by workspace members and can
                                        # hold secrets: only the tasks tool with include_code shows them.
                                        "Task": {"script", "requirements"},
@@ -65,6 +68,16 @@ _DROP_BY_CLASS.update({"PlatformNotice": {"revision", "publish_at"}})
 # An inference key's value goes out only in the confirmed answer of create_inference_key and roll_inference_key, and
 # an inference request's signed download links only in the inference_requests detail.
 _DROP_BY_CLASS.update({"InferenceKeyCreated": {"inference_key"}, "InferenceRequest": {"download_urls"}})
+# Fields that say something only when they are set: left out while null, not repeated as null on every item.
+_SPARSE_FIELDS: dict[str, set[str]] = {
+    "Pod": {"auto_stop", "gpu_vram_gb", "min_cuda", "machine_offline", "uploader", "disk_move",
+            "original_node_removed_at"},
+    "PodEndpoint": {"connect_problem"}, "PodStorage": {"offline_since"}, "PodEnv": {"secret_ref"},
+    "PodExit": {"log_state"}, "PreviousRun": {"log_state"}, "Storage": {"is_moving"},
+    "WatchedFolder": {"status", "failed", "problems", "last_scan_at", "outside_storage", "kept_on_stop"},
+    "WatchedFolders": {"paused", "last_error"}, "Credit": {"depleted_at", "deletion_scheduled_at"},
+    "DiskMove": {"hold_price_per_hour", "failure_code", "failure_message"}, "DiskHealthIssue": {"top_paths"},
+    "TaskEstimate": {"runtime_cost"}, "WorkspaceBilling": {"disk_moves"}}
 # Prices per million tokens (the shared catalog): 4 decimals, see money.per_million.
 _PER_MILLION_FIELDS_BY_CLASS: dict[str, set[str]] = {
     "SharedModel": {"price_per_1m_input_tokens", "price_per_1m_output_tokens"}}
@@ -78,7 +91,9 @@ _KEEP_REPLAYED_FALSE = {"ActivityEvent"}
 # current_price_per_hour is the rate before an edit (pod and storage update estimates).
 _HOURLY_FIELDS = {"price_per_hour", "storage_rate_per_hour", "price_cap_per_hour", "current_price_per_hour",
                   # A task's hourly price split into compute and its own disk.
-                  "compute_rate_per_hour", "total_rate_per_hour"}
+                  "compute_rate_per_hour", "total_rate_per_hour",
+                  # A pod moving with its disks: the disks on both machines, and holding the new machine.
+                  "disk_rate_per_hour", "hold_price_per_hour"}
 # Hourly unit prices whose names don't say "per_hour" → checked together with the dataclass name. The console's CPU
 # picker shows the per-core and per-GiB RAM rates of a line with 3 decimals, like every other hourly rate.
 _HOURLY_FIELDS_BY_CLASS: dict[str, set[str]] = {"CpuLine": {"price_per_core", "ram_price_per_gb"},
@@ -105,7 +120,8 @@ _USD_FIELDS: dict[str, set[str]] = {
     "PayoutAccount": {"pending_amount", "minimum_payout"},
     "Task": {"cost_so_far", "total_cost", "refunded_amount"},
     "AssetStorage": {"estimated_monthly_cost"},
-    "TaskEstimate": {"max_cost"},
+    "TaskEstimate": {"max_cost", "runtime_cost"},
+    "DiskMoveCharge": {"disks", "hold"},
     # A workspace's Billing page (its `price_per_hour` is hourly by name), what sharing a serving's idle capacity
     # earned, and what referrals earned.
     "WorkspaceBilling": {"weekly_avg_daily_cost", "serverless_shared_this_month", "shared_credited_this_month"},
@@ -257,12 +273,15 @@ def to_dict(obj: Any) -> Any:
         hourly_fields = _HOURLY_FIELDS | _HOURLY_FIELDS_BY_CLASS.get(cls, set())
         per_million_fields = _PER_MILLION_FIELDS_BY_CLASS.get(cls, frozenset())
         drop = _DROP_BY_CLASS.get(cls, frozenset())
+        sparse = _SPARSE_FIELDS.get(cls, frozenset())
         out: dict[str, Any] = {}
         for f in dataclasses.fields(obj):
             if f.name in _DROP or f.name in drop:
                 continue
             value = getattr(obj, f.name)
             if f.name == "replayed" and value is not True and cls not in _KEEP_REPLAYED_FALSE:
+                continue
+            if value is None and f.name in sparse:
                 continue
             out[f.name] = to_dict(value)
             if f.name in hourly_fields:
@@ -317,12 +336,9 @@ def to_dict(obj: Any) -> Any:
             out["platform"] = obj.platform or webhook_platform(obj.url)
         if cls == "WebhookEndpoint":
             out["signed"] = out["platform"] == "generic"
-        # A pod's auto-stop carries only what is set (most fields are null at any time), and a pod carries the key only
-        # while auto-stop is on.
+        # A pod's auto-stop carries only what is set (most fields are null at any time).
         if cls == "AutoStop":
             out = {k: v for k, v in out.items() if v is not None and not (k == "stopping" and v is False)}
-        if cls == "Pod" and out.get("auto_stop", False) is None:
-            del out["auto_stop"]
         # Left out when the server doesn't list them: an empty list would say the pod has none.
         if cls == "Pod":
             out.pop("folder_disks", None)

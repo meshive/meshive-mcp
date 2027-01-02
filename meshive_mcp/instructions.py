@@ -129,6 +129,6 @@ Saved secrets: when the user has saved a key or token in the workspace (source_c
 Secrets are saved and replaced in the console only.
 
 Model sets: model_sets lists the model sets a template recommends; pass one `slug` as model_set to estimate_pod and \
-create_pod. Creating with a model set fetches its files first and can take minutes; if a file fails, no pod is created. \
+create_pod. Creating with a model set links its files first and can take minutes; if a file fails, no pod is created. \
 A set with hf_token_required is gated on Hugging Face: the user accepts its license with their own Hugging Face account, \
 and the pod is created from the set's Quick Deploy template with hf_token_id (a token from source_credentials)."""

@@ -245,7 +245,8 @@ async def _token_preview(client: Any, kind: str, credential_id: int, ws: str) ->
     count = len(usage["assets"])
     usage["running_pods"] = sum(a["active_pod_count"] for a in usage["assets"])
     effect = (f"{_assets(count)} linked with it stay listed but can't be downloaded again — the next pod or task that "
-              "needs them fails to start until a new token is saved in the console." if count else "")
+              "needs them fails to start until another token is chosen for them in the console or they are imported again; "
+              "saving a new token alone doesn't help." if count else "")
     effect += _env_sentence(usage)
     return usage, (f"Delete the {_NAMES[kind]} '{usage['label']}'? {effect.strip() or 'Nothing uses it.'} "
                    "This can't be undone.")
@@ -267,7 +268,7 @@ def register(server: MCPServer) -> None:
             confirm: bool = False, operation_id: str | None = None) -> dict[str, Any]:
         """Delete a saved credential of a workspace, only when the user asks: a workspace secret (`secret`), a Hugging Face token (`hf_token`), a CivitAI key (`civitai_key`), a container registry login (`registry_login`) or a bucket connection (`bucket`). It needs the admin or billing role.
         With confirm=false (default) it deletes nothing and returns what uses the credential: the pods, tasks and templates whose env points at a secret or token, the serving models registered with a token, the assets linked with a token or key and the pods using them, the templates, pods and tasks of a registry login, or for a bucket the assets registered from it and whether task outputs go there by default. Show that to the user; call again with the workspace id and confirm=true after they agreed.
-        A deleted secret, token, key or login can't be brought back, and the server doesn't stop you while something uses it: running pods and servings keep going, but what uses it fails to start from then on until the user changes it or saves a new one in the console. Removing a bucket connection deletes nothing in the bucket and lets uploads already running finish; if task outputs went there by default, they go back to Meshive storage, which is billed. It has to be added again in the console to be used for new work. A bucket connection that is already removed answers `already_removed` without a preview: there is nothing to do."""
+        A deleted secret, token, key or login can't be brought back, and the server doesn't stop you while something uses it: running pods and servings keep going, but what uses it fails to start from then on until the user points it at another one (a secret can also be saved again under the same name; an asset needs another token chosen for it in the console, or a new import). Removing a bucket connection deletes nothing in the bucket and lets uploads already running finish; if task outputs went there by default, they go back to Meshive storage, which is billed. It has to be added again in the console to be used for new work. A bucket connection that is already removed answers `already_removed` without a preview: there is nothing to do."""
         async with meshive_client(ctx) as client:
             ws = await resolve_target(client, workspace, confirm=confirm)
             if not confirm:
@@ -295,7 +296,9 @@ def register(server: MCPServer) -> None:
         result = done.result if isinstance(done.result, dict) else {}
         step = {"bucket": "Removed. buckets shows where task outputs go by default now.",
                 "secret": ("Deleted. Pods and tasks that used it fail to start until their env is changed; the user "
-                           "can save the value again in the console under the same name.")}.get(
-            kind, "Deleted. What used it needs a new one saved in the console.")
+                           "can save the value again in the console under the same name."),
+                "registry_login": "Deleted. Templates that used it need another login, saved in the console."}.get(
+            kind, "Deleted. Saving a new one isn't enough for the assets linked with it: the user chooses another one for "
+                  "each in the console, or they are imported again.")
         return {"deleted": True, "kind": kind, "credential_id": credential_id, "label": result.get("label"),
                 "workspace": ws, "next_step": step}

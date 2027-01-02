@@ -430,7 +430,6 @@ async def test_remove_on_a_deleted_pod_clears_failed_rows_only(mcp_client, fake,
 
 
 @pytest.mark.parametrize("title,code", [("Placement Not Found", "not_found"), ("Placement Busy", "placement_busy"),
-                                        ("Pod Cannot Remove Assets", "pod_cannot_remove_assets"),
                                         ("Restart Required", "restart_required"),
                                         ("Folder Needs An Asset", "folder_needs_asset"),
                                         ("Placement Has No Folder", "placement_has_no_folder"),

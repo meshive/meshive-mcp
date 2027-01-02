@@ -513,6 +513,15 @@ def register(server: MCPServer) -> None:
                                      f"can't be {_WINDOW_VERBS[action]} now.", "Nothing was changed. " + step,
                                      status=window.status,
                                      allowed_actions=[a for a, s in _WINDOW_STATUSES.items() if window.status in s])
+                if action == "end" and machine.status and machine.status != "MAINTENANCE":
+                    # The server refuses to end the window of a machine that dropped out meanwhile.
+                    raise tool_error("maintenance_state",
+                                     f"Maintenance window {maintenance_id} can't be ended now: its machine is "
+                                     f"{machine.status.lower()}.",
+                                     "Nothing was changed. The window closes by itself at its end time "
+                                     f"({_when(window.end_time)}). To end it sooner the machine has to be back online "
+                                     "first; don't retry before that.", status=window.status,
+                                     machine_status=machine.status)
                 return preview("maintenance_window",
                                {"maintenance_id": maintenance_id, "machine": machine.machine_id,
                                 "change": {"action": action, **given}, "window": to_dict(window)},

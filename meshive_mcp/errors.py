@@ -233,6 +233,30 @@ def invalid_argument(message: str, **extra: Any) -> ToolError:
                       "Fix the argument and call the tool again.", **extra)
 
 
+# The storage, the machine under it or the whole pod is out of reach for a while. Nothing the agent can call speeds it up.
+_STORAGE_OFFLINE = ("storage_offline", "Nothing was done. The storage's machine lost its connection, so wait until it is back: "
+                                       "restarting or recreating the pod doesn't help. Tell the user; check the storages "
+                                       "tool later.")
+_STORAGE_UPDATE = ("storage_update", "Nothing was done. Meshive is updating this storage, for up to about 3 hours. Tell the "
+                                     "user and try again after that; restarting or recreating the pod doesn't help. A "
+                                     "stopped pod can wait for it: start_pod with placement wait_same_node.")
+_DISK_MOVING = ("disk_moving", "Nothing was changed: the pod is moving to another machine with its disks. Wait until the "
+                               "move ends (`disk_move` in the pods tool shows how far it is), then call again. Don't start "
+                               "another pod or storage for it.")
+_FREEZING = ("freeze_in_progress", "Nothing was done: the pod is being frozen or resumed in the console. Wait until that ends, "
+                                   "then call again; restarting the pod doesn't help.")
+_CREDIT_OR_SPACE = "Nothing was created. Tell the user what the message says: {}. Don't retry until they have."
+_ASSET_NOT_UPLOADED = ("asset_not_ready", "Nothing was created. An asset can be used once its `upload_status` in the assets "
+                                          "tool is ready (`status` is active from the start). While it is uploading, wait. If "
+                                          "it failed or is `stale` it never becomes ready: the user deletes it and uploads "
+                                          "it again.")
+_BUCKET_FOLDER = ("asset_not_placeable", "Nothing was changed. This asset only points at a folder in the user's bucket. Copy the "
+                                         "files needed into Meshive storage with import_asset (source = this asset's id, "
+                                         "`paths`), then use the copy.")
+NEXT_STEP_TOKEN_MISSING = ("The token this asset was imported with was deleted. Saving a new token isn't enough: the user "
+                           "chooses another one for this asset in the console, or you import it again with the new token's "
+                           "id (source_credentials).")
+
 # The kind of 409 is told apart by the server's detail.title. Extra info (availability, pricePerHourUsd,
 # linkedPods, available, resourceBreakdownComplete) is carried in detail as-is and passed on to the model.
 _CONFLICT_CODES = {
@@ -272,8 +296,30 @@ _CONFLICT_CODES = {
     "storage in use": ("storage_in_use", "The storage is mounted by the pods in `linkedPods`. Detach it from them or "
                                          "delete them first (ask the user). Stopping a pod doesn't release it."),
     "workspace not empty": ("workspace_not_empty", NEXT_STEP_WORKSPACE_NOT_EMPTY),
-    "request in progress": ("in_progress", "The same request is still being processed. Wait a few seconds, then check the "
-                                           "matching list tool instead of resubmitting."),
+    "storage offline": _STORAGE_OFFLINE,
+    "storage update in progress": _STORAGE_UPDATE,
+    "pod is moving": _DISK_MOVING,
+    "storage is moving": _DISK_MOVING,
+    "freeze in progress": _FREEZING,
+    # start_pod without a placement: the saved configuration needs another machine, and local storage would stay behind.
+    "local storage stays behind": ("local_storage_stays_behind",
+                                   "Nothing was started. Ask the user: to keep the local storage with the pod, they start it "
+                                   "in the console with Move everything; to start without it, call start_pod again with the "
+                                   "`placement` in this error (the storage stays on the old machine, billed, and the pod "
+                                   "can't use it). Don't choose for them."),
+    # run_command and command_status.
+    "pod starting": ("pod_starting", "The command was not run. Wait until the pods tool shows the pod `running`, then send it "
+                                     "again."),
+    "pod unreachable": ("pod_unreachable", "The pod's machine is disconnected. Wait until the pods tool shows the pod `running` "
+                                           "again; restarting doesn't help. A command sent before may still be running: check "
+                                           "it with command_status before you send it again."),
+    "pod not running": ("pod_not_running", "The command was not run. Ask the user whether to start the pod (start_pod; hourly "
+                                           "billing resumes), then send it again once the pod is `running`."),
+    # connect_storage: the workspace's limit on storage connections open at once.
+    "connection limit reached": ("connection_limit",
+                                 "Nothing was opened, and retrying won't help yet. No tool here lists or closes open storage "
+                                 "connections: the user closes one in the console, or waits, as each closes by itself after "
+                                 "an hour without activity."),
     "vram tier required": ("vram_tier_required", "Pass `gpu_vram_gb` — this GPU model comes in several VRAM tiers "
                                                  "(see `available`)."),
     # start_pod: nothing can take the pod right now (same_node or any_node).
@@ -309,7 +355,8 @@ _CONFLICT_CODES = {
     "operation in progress": ("operation_in_progress",
                               "Another operation on this pod (starting, stopping or an earlier edit) is still running, "
                               "so nothing was changed. Wait until the pods tool shows the pod running or stopped, then "
-                              "try again."),
+                              "try again. A pod that is still being created can be edited sooner: ask the user whether "
+                              "to stop it first (stop_pod)."),
     # update_pod add_input_assets / remove_input_assets: an asset was added to or removed from the pod meanwhile.
     "asset configuration changed": ("asset_config_conflict", "Something changed the pod's assets meanwhile; preview "
                                                              "again."),
@@ -322,8 +369,8 @@ _CONFLICT_CODES = {
     # The machine is being removed, still being set up, or getting a platform software update; the message says which.
     "maintenance not available": ("maintenance_not_available",
                                   "This machine can't go into maintenance right now, and nothing was changed. Tell the "
-                                  "user the reason in the message. A software update ends within minutes, so after one "
-                                  "you can try again shortly; otherwise don't retry."),
+                                  "user the reason in the message. If it is an update, wait as long as the message says "
+                                  "(up to about 3 hours) before trying again; otherwise don't retry."),
     # send_host_message from a workspace, by `pod`: the pod has no machine yet.
     "pod not placed": ("pod_not_placed", "Wait until the pod is placed, then try again."),
     "not retryable": ("not_retryable", "Only a failed setup step can be retried, and the machine's current step isn't "
@@ -383,6 +430,33 @@ _BAD_REQUEST_CODES = {
                              "Nothing was created: no machine can take this right now (what the estimate showed may "
                              "have been taken meanwhile). Estimate again and suggest other hardware or a smaller "
                              "request, or trying later. Do not resend the same request blindly."),
+    # submit_task: no machine can take it now.
+    "no available node": ("no_capacity",
+                          "No machine can take this right now. Nothing was submitted and nothing is billed. Tell the user, "
+                          "and suggest other hardware or trying later. Don't resend the same request blindly."),
+    "no available gpu": ("no_capacity",
+                         "No machine can take this right now. Nothing was created and nothing is billed. Tell the user, and "
+                         "suggest other hardware or trying later. Don't resend the same request blindly."),
+    # create_pod, update_pod, submit_task with input assets, upload_asset, import_asset.
+    "input asset is not ready": _ASSET_NOT_UPLOADED,
+    "asset not ready": _ASSET_NOT_UPLOADED,
+    "reference asset not supported": _BUCKET_FOLDER,
+    "asset usage blocked": ("asset_usage_blocked", _CREDIT_OR_SPACE.format("the user has to add credit in the console")),
+    "storage limit reached": ("storage_limit_reached", _CREDIT_OR_SPACE.format(
+        "the user has to add credit in the console or delete assets they no longer need")),
+    "source token missing": ("source_token_missing", NEXT_STEP_TOKEN_MISSING),
+    # ssh_access while the pod's container isn't up yet.
+    "ssh password generation failed": ("pod_not_ready", "No password was issued: the pod isn't ready for logins yet. Wait until "
+                                                        "the pods tool shows it `running`, then call again."),
+    "ssh not available": ("ssh_not_available", "No password was issued, and no argument changes that. Tell the user what the "
+                                               "message says; don't retry while the pod is being deleted or stopped."),
+    # The Personal space keeps its name, can't be deleted and has no members.
+    "personal can't be renamed": ("personal_workspace", "Nothing was changed, and it can't be: don't retry. If the user wants "
+                                                        "a space with another name, offer create_workspace."),
+    "personal can't be deleted": ("personal_workspace", "Nothing was deleted, and it can't be: don't retry. The user can delete "
+                                                        "what is inside it instead."),
+    "personal is yours alone": ("personal_workspace", "Nothing was changed: Personal has no other members. Don't retry. To work "
+                                                      "with others, offer create_workspace and invite them there."),
     # download_links on an asset linked from Hugging Face, CivitAI or a URL: Meshive stores none of its files.
     "linked asset not downloadable": ("linked_asset_not_downloadable",
                                       "This asset is linked from its source (its `source` in the assets tool), so "
@@ -611,8 +685,9 @@ _LOCK_DISABLED_CODE = "endpoint_lock_disabled"
 # --- Asset changes and deletion (update_asset, delete_asset, delete_asset_files) ---
 # Told apart by detail.title, for these tools only: some titles ("Invalid Name", "No Files", "Too Many Files") come
 # from other routes too, where this advice would be wrong.
-NEXT_STEP_ASSET_IN_USE = ("Used by a pod or an unfinished task (assets `active_usage_contexts`). Stop or delete that pod "
-                          "or wait for the task, then preview again.")
+NEXT_STEP_ASSET_IN_USE = ("Used by a pod or an unfinished task (assets `active_usage_contexts`). Ask the user whether to take "
+                          "it out of the pod with remove_pod_asset, then preview again; stopping the pod doesn't release "
+                          "it. For a task, wait until it ends.")
 NEXT_STEP_ASSET_FROZEN = "Frozen by the platform; only Meshive support can release it. Don't retry."
 NEXT_STEP_WHOLE_ASSET = ("Tell the user. If they want the asset gone, call delete_asset with this asset (it shows its "
                          "own preview).")
@@ -620,7 +695,6 @@ _ASSET_WRITE_CODES = {
     "asset name conflict": ("name_taken", "Another asset already has this name; it may be hidden because the catalog "
                                           "added it (check with assets include_catalog=true). Ask the user for "
                                           "another name."),
-    "output type is immutable": ("asset_type_locked", "Output assets keep their type; change only the name."),
     "invalid asset type": ("invalid_argument", "Use dataset, model, adapter, checkpoint, config or file; no asset can "
                                                "be made an output."),
     "invalid name": ("invalid_argument", "Use 1-255 characters."),
@@ -642,15 +716,16 @@ _ASSET_WRITE_CODES = {
     "nothing to export": ("export_not_supported", "This asset is linked from its source (Hugging Face, CivitAI or a "
                                                   "URL), so Meshive stores nothing to export. Don't retry."),
     "not uploadable": ("export_not_supported", "Only assets kept in Meshive storage can be uploaded. Don't retry."),
-    "asset not available": ("asset_not_ready", "The asset isn't ready (still uploading, being moved or deleted). "
-                                               "Check its status with the assets tool and try again once it is active."),
+    "asset not available": ("asset_not_ready", "The asset can't be used now: its `upload_status` in the assets tool isn't "
+                                               "ready, or it is being moved or deleted (`status`). Wait only while it is "
+                                               "uploading or moving; a failed or `stale` upload never finishes."),
     "token required": ("hf_token_required", "Nothing was started. `hf_token_id` must be a saved Hugging Face token "
                                             "with write access (an id from source_credentials); tokens are added in "
                                             "the console."),
     "storage credential not found": ("not_found", "Use a bucket_id from buckets."),
     "storage credential error": ("bucket_access_failed",
                                  "The saved keys can't read this bucket; the user must fix or re-add the connection "
-                                 "in the console (Settings → Storage). Don't retry."),
+                                 "in the console (Storage › Buckets). Don't retry."),
     # --- upload_asset with `asset` (adding files to a collection) ---
     "file path already exists": ("file_exists",
                                  "These paths are already in the collection and adding never replaces. Delete them "
@@ -663,11 +738,11 @@ _ASSET_WRITE_CODES = {
     "asset not active": ("asset_not_ready", "Files can be added only to an active collection. Check its status with "
                                             "the assets tool."),
     # Adding files and exporting both answer this: the asset's files aren't complete in Meshive storage.
-    "asset not ready": ("asset_not_ready", "Nothing was changed. The asset's files aren't ready in Meshive storage "
-                                           "(still uploading, or an older asset whose upload never finished). Tell "
-                                           "the user; don't retry."),
-    "move in progress": ("asset_moving", "The collection is being moved to other storage. Wait until the move "
-                                         "ends (the assets tool shows its status), then start the upload again."),
+    "asset not ready": ("asset_not_ready", "Nothing was changed. The asset's files aren't ready in Meshive storage: wait "
+                                           "while its `upload_status` in the assets tool is uploading. If it failed or is "
+                                           "`stale`, it never finishes: tell the user, and don't retry."),
+    "move in progress": ("asset_moving", "The collection is being moved to other storage, and no tool shows how far it is. "
+                                         "Try again in a few minutes."),
     "upload conflict": ("upload_in_progress", "Another upload into this collection is still open. Finish or cancel "
                                               "it first (finish_upload), or wait until it expires."),
     "upload batch conflict": ("upload_in_progress", "Another upload into this collection is still open. Finish or "
@@ -731,26 +806,21 @@ _POD_ASSET_CODES = {
     "pod cannot receive assets": ("pod_cannot_receive_assets",
                                   "This pod can't take assets without a restart. Ask the user whether to use update_pod "
                                   "add_input_assets, which restarts it."),
-    "pod cannot remove assets": ("pod_cannot_remove_assets",
-                                 "This pod can't remove assets while it runs. Ask the user whether to use update_pod "
-                                 "remove_input_assets, which restarts it."),
     "invalid role": ("no_input_slot", NEXT_STEP_NO_INPUT_SLOT),
     "input path missing": ("no_input_slot", NEXT_STEP_NO_INPUT_SLOT),
     "path outside slot": ("invalid_target_dir", NEXT_STEP_INVALID_TARGET_DIR),
     "reserved path": ("invalid_target_dir", NEXT_STEP_INVALID_TARGET_DIR),
     "folder too deep": ("invalid_target_dir", NEXT_STEP_INVALID_TARGET_DIR),
     "asset frozen": ("asset_frozen", NEXT_STEP_ASSET_FROZEN),
-    "asset not available": ("asset_unavailable", "The asset is deleted or being deleted. Check it with the assets "
-                                                 "tool."),
+    "asset not available": ("asset_unavailable", "The asset can't be used: it is deleted or being deleted, or its original "
+                                                 "files are gone from the user's bucket (`status` source_missing in the "
+                                                 "assets tool). Don't retry."),
     "asset not found": ("asset_unavailable", "The asset is deleted or being deleted. Check it with the assets tool."),
-    "asset not ready": ("asset_not_ready", "The asset is still being uploaded or prepared. Wait until the assets tool "
-                                           "shows it active, then preview again."),
-    "reference asset not supported": ("asset_not_placeable",
-                                      "This asset only points at a folder in the user's bucket and can't be placed in "
-                                      "a pod yet. Don't retry."),
-    "source token missing": ("source_token_missing",
-                             "The token this asset was imported with was removed. The user must add it again in the "
-                             "console."),
+    "asset not ready": ("asset_not_ready", "Nothing was changed. Wait until the asset's `upload_status` in the assets tool is "
+                                           "ready, then preview again. If it failed or is `stale` it never becomes ready: the "
+                                           "user deletes it and uploads it again."),
+    "reference asset not supported": _BUCKET_FOLDER,
+    "source token missing": ("source_token_missing", NEXT_STEP_TOKEN_MISSING),
     "injection in progress": ("injection_in_progress", NEXT_STEP_INJECTION_IN_PROGRESS),
     "already connected": ("already_connected",
                           "This asset is already placed in this pod for that role with the same files; nothing to do."),
@@ -776,8 +846,8 @@ _POD_ASSET_CODES = {
     "selection cannot be verified": ("placement_conflict", _PLACEMENT_CONFLICT),
     "asset configuration conflict": ("asset_config_conflict", "Something changed the pod's assets meanwhile; preview "
                                                               "again."),
-    "move in progress": ("asset_moving", "The asset is being moved to other storage. Wait until the move ends (the "
-                                         "assets tool shows its status), then preview again."),
+    "move in progress": ("asset_moving", "The asset is being moved to other storage, and no tool shows how far it is. Preview "
+                                         "again in a few minutes."),
     "asset usage blocked": ("asset_usage_blocked", "Credit is exhausted; the user must top up in the console."),
     "placement not found": ("not_found", "List pods with include_assets for current connection_id values."),
     "placement busy": ("placement_busy", NEXT_STEP_PLACEMENT_BUSY),
@@ -849,6 +919,8 @@ def template_error(exc: BaseException | None) -> ToolError | None:
 # read, so it means that another member deployed it, not a wrong id.
 NEXT_STEP_MODALITY_REQUIRED = ("Hugging Face doesn't say what this model does. Call detect_model and ask the user; then "
                                "call again with takes_image set.")
+_NO_SERVING_GPU = ("Nothing was deployed and nothing is billed. No GPU that fits the model is free right now. Tell the user and "
+                   "try later; a higher price cap doesn't help.")
 _SERVING_WRITE_CODES = {
     "sharing not available": ("sharing_not_available",
                               "Nothing was changed. Idle-capacity sharing is only for official text models served "
@@ -863,6 +935,12 @@ _SERVING_WRITE_CODES = {
                                "Don't call again. If the user wants, deploy a new serving with deploy_serving (a "
                                "serving in error is deleted with delete_serving first)."),
     "serving not found": ("not_serving_owner", "Only the member who deployed it can change it."),
+    "no gpu within your price cap": ("price_exceeds_cap",
+                                     "Nothing was deployed and nothing is billed. No GPU that fits the model is free at or "
+                                     "under the cap. Show the user the prices (models with registration_id, or preview this "
+                                     "again) and ask whether to raise the cap; don't raise it on your own."),
+    "no appropriate node available": ("no_capacity", _NO_SERVING_GPU),
+    "no gpu available": ("no_capacity", _NO_SERVING_GPU),
     "modality required": ("modality_required", NEXT_STEP_MODALITY_REQUIRED),
 }
 
@@ -1001,8 +1079,23 @@ def _conflict(exc: ConflictError) -> ToolError:
     return tool_error(code, message, next_step, **extras)
 
 
+# 400s titled just "Error", told apart by how their message starts.
+_BAD_REQUEST_MESSAGES = (
+    ("no billing user found", "no_billing_owner", "Nothing was created. This workspace has no billing owner, so nothing can be "
+                                                  "billed to it. The user chooses one in the console under Team; don't retry "
+                                                  "before that."),
+    ("pause available only for active", "serving_not_active",
+     "Nothing was paused: a serving that is still being set up, or failed, can't be. To end it and its billing, ask the user "
+     "whether to delete it (delete_serving)."),
+)
+
+
 def _bad_request(exc: MeshiveAPIError) -> ToolError:
     title = (exc.title or "").strip().lower()
+    said = (exc.message or "").strip().lower()
+    for start, code, next_step in _BAD_REQUEST_MESSAGES:
+        if said.startswith(start):
+            return tool_error(code, exc.message, next_step, **_detail_extras(exc))
     code, next_step = _BAD_REQUEST_CODES.get(title, ("invalid_request", "The server rejected the request. Fix the "
                                                                         "arguments as described and retry once."))
     return tool_error(code, exc.message or exc.title or f"HTTP {exc.status_code}", next_step, **_detail_extras(exc))

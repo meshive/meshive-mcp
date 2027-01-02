@@ -26,6 +26,9 @@ DESTRUCTIVE = {"delete_pod", "delete_storage", "delete_serving", "delete_model",
                "run_command", "revoke_access_key", "revoke_browser_sessions", "delete_asset", "delete_asset_files",
                "finish_upload", "maintenance_window", "start_pod", "update_pod", "set_watched_folders",
                "roll_access_key", "scale_serving", "stop_task"}
+# A stop or restart erases the files outside the pod's storage and disks. They take no `confirm`: pods are often used as
+# workers that scripts stop and start, so the description tells the agent to say it first instead.
+DESTRUCTIVE |= {"stop_pod", "restart_pod"}
 # Repeating one of these does more than the first call: it creates another resource or sends another message, or it
 # reveals a login again or issues a new one-time password or install command (machine logins and install commands
 # also email the account owner every time). An access key call issues another key value every time.

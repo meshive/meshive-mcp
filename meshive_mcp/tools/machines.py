@@ -157,6 +157,11 @@ def _disk_health(detail: Any) -> dict[str, Any] | None:
             "recovering": [_issue(i) for i in health.issues if i.resolved_at is not None]}
 
 
+# For whoever cleans a full system disk, a person or an agent: the largest folders are usually these.
+FULL_DISK_NOTE = ("The system disk is almost full. Never delete anything under /var/lib/containerd or /var/lib/kubelet, however "
+                  "large: customers' pods and volumes live there. `largest_folders`, when known, shows what takes the space.")
+
+
 def _with_gone(warnings: list[dict[str, Any]], detail: Any) -> list[dict[str, Any]]:
     """A disk warning says `gone` when the stalled disk vanished from the system (from disk_health's active issue)."""
     health = getattr(detail, "disk_health", None)
@@ -164,7 +169,9 @@ def _with_gone(warnings: list[dict[str, Any]], detail: Any) -> list[dict[str, An
     out = []
     for w in warnings:
         match = next((i for i in issues if i.kind == w.get("kind") and i.device == w.get("device")), None)
-        out.append({**w, "gone": match.gone if match is not None else bool(w.get("gone", False))})
+        largest = getattr(match, "top_paths", None)
+        out.append({**w, "gone": match.gone if match is not None else bool(w.get("gone", False)),
+                    **({"largest_folders": largest[:5]} if largest else {})})
     return out
 
 
@@ -305,7 +312,13 @@ def register(server: MCPServer) -> None:
                     if json.loads(str(exc)).get("code") != "not_found":
                         raise
                 if include_metrics:
-                    item["metrics"] = to_dict(await call(client.get_machine_metrics, machine))
+                    try:
+                        item["metrics"] = to_dict(await call(client.get_machine_metrics, machine))
+                    except ToolError as exc:
+                        # An offline machine, or one that doesn't answer, has no live values; the rest still holds.
+                        if (getattr(exc.__cause__, "title", None) or "") != "No Metrics Available":
+                            raise
+                        item["metrics"], item["metrics_error"] = None, exc.__cause__.message
                 if include_fan:
                     item.update(await _fan(client, detail, machine))
                 out: dict[str, Any] = {"machine": item}
@@ -317,6 +330,8 @@ def register(server: MCPServer) -> None:
                 fan_status = item.get("fan_status")
                 if fan_status and (fan_status["error"] or any(g["error"] for g in fan_status["gpus"])):
                     notes.append(FAN_ERRORS_NOTE)
+                if any(w.get("kind") == "full" for w in item["disk_warnings"]):
+                    notes.append(FULL_DISK_NOTE)
                 if notes:
                     out["note"] = " ".join(notes)
                 return out
