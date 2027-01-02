@@ -1119,7 +1119,7 @@ def register(server: MCPServer) -> None:
                          confirm: bool = False, operation_id: str | None = None) -> dict[str, Any]:
         """Change an existing pod like the console's Edit: pass only what changes.
         With confirm=false (default) it only returns the server's estimate (the `changes`, the hourly price before and after, and whether the pod `restarts`) and changes nothing; call again with confirm=true after the user agreed.
-        A running pod restarts with the new settings and a stopped pod uses them at its next start; renaming alone (`name`) doesn't restart it. Watched folders are kept.
+        A running pod restarts with the new settings and a stopped pod uses them at its next start, but a disk the edit removes is deleted as soon as you confirm; renaming alone (`name`) doesn't restart it. Watched folders are kept.
         Locked like the console: the pod type (GPU or CPU), premiums and the image can't change.
         Hardware: `gpu_model`/`gpu_vram_gb`/`gpu_count` for GPU pods, `cpu_line` for CPU pods, `rental_type` demand or spot. Changing the GPU resets vCPU and RAM per GPU to the new GPU's recommended sizes, changing only `gpu_count` keeps the per-GPU ratio, and changing the CPU line resets cores and RAM to the console's default. `vcpu` and `ram_gb` are pod totals and must be sizes the console offers. An older pod may need `ram_gb` passed with any change.
         `template_id` moves the pod to another template; its variables, ports and command then start from that template,
