@@ -32,6 +32,30 @@ async def test_preview_key_is_required_and_reused_on_reinvocation(mcp_client, fa
         assert writes(fake, 'create_pod')[0][2]['idempotency_key'] == op
 
 
+async def test_asking_stop_pod_for_a_preview_does_not_stop_the_pod(mcp_client, fake, with_key):
+    """Arguments a tool doesn't take are dropped, so stop_pod(confirm=false) used to stop the pod."""
+    result = await mcp_client.call_tool('stop_pod', {
+        'pod': 'pod-1', 'confirm': False, 'operation_id': 'stop-preview-0001'})
+    assert 'last' not in fake or not writes(fake, 'stop_pod')
+    refused = payload(result)
+    assert result.is_error and refused['code'] == 'no_preview'
+    assert 'Nothing was sent' in refused['message'] and 'without `confirm`' in refused['next_step']
+
+
+async def test_every_write_without_a_confirm_step_refuses_confirm(mcp_client, fake, with_key):
+    tools = (await mcp_client.list_tools()).tools
+    at_once = [t.name for t in tools if not t.annotations.read_only_hint and 'confirm' not in t.input_schema['properties']]
+    assert {'stop_pod', 'restart_pod', 'stop_task', 'run_command'} <= set(at_once)
+    for name in at_once:
+        for value in (False, True):
+            result = await mcp_client.call_tool(name, {'confirm': value})
+            assert result.is_error and payload(result)['code'] == 'no_preview', name
+
+
+async def test_a_read_still_ignores_confirm(mcp_client, fake, with_key):
+    assert not (await mcp_client.call_tool('workspaces', {'confirm': False})).is_error
+
+
 async def test_unknown_write_error_retains_original_key(mcp_client, fake, with_key):
     def setup(client):
         client.raise_on['submit_task'] = httpx.ReadTimeout('offline')

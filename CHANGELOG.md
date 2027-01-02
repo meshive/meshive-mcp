@@ -43,6 +43,8 @@ latest release; self-hosted images are published to Docker Hub as `meshive/meshi
 
 ### Fixed
 
+- **Asking for a preview no longer does the write.** Tools without a confirm step ignored `confirm`, so
+  `stop_pod(confirm=false)` stopped the pod. They now refuse a call that passes it (`no_preview`) and send nothing.
 - Statements that were wrong: model set files are downloaded when the pod starts, billed, not "before the pod is
   created"; a deploy without a free GPU under the cap is refused, it doesn't wait; the cap covers GPU time, not storage;
   `private` has no effect on a Hugging Face repo that exists; an asset in use is released by `remove_pod_asset`, not by

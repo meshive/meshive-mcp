@@ -25,7 +25,7 @@ from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from . import __version__, oauth
-from .errors import invalid_argument
+from .errors import invalid_argument, tool_error
 from .instructions import INSTRUCTIONS
 from .settings import settings
 from .tools import register_all
@@ -299,11 +299,19 @@ class ArgumentLimitedServer(MCPServer):
         return result
 
     async def _call_tool(self, name: str, arguments: dict[str, Any], context: Any) -> Any:
-        """Refuse a call with too many argument values before the SDK validates them.
+        """Refuse a call that asks for a preview the tool doesn't have, and one with too many argument values, before the
+        SDK validates them.
 
         Validation reports every bad item of a list, and the SDK puts all of that into the error it returns and logs.
         """
         tool = self._tool_manager.get_tool(name)
+        # The SDK drops arguments a tool doesn't take, so a preview asked for with confirm=false would do the write.
+        if (tool and "confirm" in arguments and "confirm" not in tool.parameters.get("properties", {})
+                and not tool.annotations.read_only_hint):
+            raise tool_error("no_preview", f"{name} takes no `confirm` and has no preview: it runs as soon as it is called. "
+                             "Nothing was sent.",
+                             "Make sure the user wants this, including what its description says is lost, then call it again "
+                             "without `confirm`.")
         # The SDK parses a string given for a field that isn't a plain string, so count what it would see.
         parsed = tool.fn_metadata.pre_parse_json(arguments) if tool else arguments
         count, pending = 0, list(parsed.values())
