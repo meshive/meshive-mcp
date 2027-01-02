@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import pytest
 from conftest import MACHINE_ID, _machine
 from meshive.exceptions import ConflictError, MeshiveAPIError
 from meshive.models import (AssetPage, AssetStorage, Credit, Logs, MachineDetail, PodMetrics, Serving, ServingModel,
-                            TaskEstimate, WatchedFolders)
+                            Storage, TaskEstimate, WatchedFolders)
 from meshive_mcp.errors import asset_write_error, pod_asset_error, serving_write_error, translate
 
 pytestmark = pytest.mark.anyio
@@ -294,3 +295,72 @@ def test_untitled_refusals_are_told_apart_by_their_message(message, code, said):
 def test_tool_refusals_say_what_fits_the_reason(reader, status, title, code, said):
     body = read(reader, status, title)
     assert body["code"] == code and said in body["next_step"]
+
+
+TASK = {"externalId": "task_1", "name": "t", "namespaceName": WS, "status": "pulling", "pricePerHour": "1", "totalCost": "0"}
+
+
+async def task(client, fake, **over):
+    fake["setup"] = lambda inst: inst.tasks.append({**TASK, **over})
+    return (await ask(client, "tasks", task="task_1"))["task"]
+
+
+async def test_a_task_that_cannot_start_says_so_in_tasks(mcp_client, fake, with_key):
+    stuck = await task(mcp_client, fake, startProgress={"stage": "downloading_image", "problem": "image_not_found",
+                                                        "freeUntilStart": True})
+    assert stuck["start_progress"]["problem"] == "image_not_found" and "start_by" not in stuck["start_progress"]
+    assert "Waiting doesn't help: stop the task" in stuck["start_progress"]["message"]
+    assert not {"stopping", "refund_note", "billing_settled_at"} & set(stuck)
+
+
+async def test_a_task_shutting_down_refunded_or_filtered_says_so(mcp_client, fake, with_key):
+    assert (await task(mcp_client, fake, status="running", weInitiatedDelete=True))["stopping"] is True
+    failed = await task(mcp_client, fake, status="failed", faultClass="platform")
+    assert "all of its compute cost is refunded" in failed["refund_note"] and "start_progress" not in failed
+    empty = await task(mcp_client, fake, status="succeeded", outputs={"phase": "empty"}, outputInclude=["*.png"])
+    assert empty["outputs"]["summary"].startswith("No output files were saved: only files matching the output filter (*.png)")
+    over = {"phase": "partially_saved", "filesSaved": 2000, "filesNotSaved": 9, "filesOverLimit": 9, "filesLimit": 2000}
+    assert "The files closest to /outputs were kept" in (await task(mcp_client, fake, status="succeeded", outputs=over))["outputs"]["summary"]
+    saving = await task(mcp_client, fake, status="succeeded", usesEphemeralLv=True, outputs={"phase": "preparing"})
+    assert saving["outputs"]["summary"].endswith("the task's disks are until saving finishes.")
+
+
+async def test_pods_say_what_a_stop_did_not_keep_and_what_nobody_checks(mcp_client, fake, with_key):
+    with_pod(fake, status="stopped", unkeptFolders=[{"path": "/a", "reason": "no_room"}],
+             template={"endpoints": [{"userAlias": "db", "containerPort": 5432, "readinessState": "preparing", "isExternal": False}]})
+    pod = (await ask(mcp_client, "pods", pod="pod-1"))["pod"]
+    assert any("didn't keep the files (not enough disk space) in /a" in note for note in pod["status_notes"])
+    assert "unkept_folders" not in pod and pod["endpoints"][0]["readiness"] == "unchecked"
+
+
+@pytest.mark.parametrize("status, said", [("waiting", "starts by itself with the new settings: don't call start_pod"),
+                                          ("stopped", "at its next start (start_pod)")])
+async def test_an_edit_of_a_waiting_pod_needs_no_start(mcp_client, fake, with_key, status, said):
+    def setup(inst):
+        inst.pod_fields = {"status": status}
+        estimate = inst._pod_update_estimate
+        inst._pod_update_estimate = lambda *a, **kw: replace(estimate(*a, **kw), restarts=False)
+    fake["setup"] = setup
+    done = await ask(mcp_client, "update_pod", pod="pod-1", vcpu=8, confirm=True, operation_id="test-operation-0001")
+    assert said in done["next_step"]
+
+
+async def test_connect_storage_says_where_the_files_are_and_why_it_failed(mcp_client, fake, with_key):
+    def setup(inst, **fields):
+        connection = inst._connection
+        inst._connection = lambda *a, **kw: replace(connection(*a, **kw), **fields)
+    args = {"storage": "pv-1", "confirm": True, "operation_id": "test-operation-0001"}
+    fake["setup"] = lambda inst: setup(inst, mount_path="/mnt/data")
+    assert "The volume is at /mnt/data. Save files there" in (await ask(mcp_client, "connect_storage", **args))["next_step"]
+    fake["setup"] = lambda inst: setup(inst, phase="error", ssh=None, code="storage_update", message="Meshive is updating it.")
+    failed = await ask(mcp_client, "connect_storage", **args)
+    assert failed["next_step"] == "Nothing was opened. Tell the user why: Meshive is updating it. Don't retry before that is over."
+
+
+async def test_storages_show_an_update_and_a_connection_about_to_restart(mcp_client, fake, with_key):
+    async def get_storage(pv, ws):
+        return Storage.from_dict({"pvName": pv, "isPlatformUpdate": True, "connectUsage": {
+            "outsideVolume": {"usedBytes": 9 * 1024 ** 3, "limitBytes": 10 * 1024 ** 3}}})
+    fake["setup"] = lambda inst: setattr(inst, "get_storage", get_storage)
+    shown = (await ask(mcp_client, "storages", storage="pv-1"))["storage"]
+    assert shown["is_platform_update"] is True and "At the limit it restarts" in shown["access_warning"]

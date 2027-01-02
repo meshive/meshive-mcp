@@ -341,7 +341,8 @@ async def test_connect_storage_plain_storage_and_write_scope(mcp_client, fake, w
     prev = _payload(await mcp_client.call_tool("connect_storage", {"storage": "pv-1"}))
     assert prev["question"].startswith("Open an SSH login to the files on storage 'data'?")
     done = _payload(await mcp_client.call_tool("connect_storage", {"storage": "pv-1", "confirm": True}))
-    assert done["password"] == "storage-pw-9" and done["next_step"] == "Give the command and password to the user."
+    assert done["password"] == "storage-pw-9" and done["next_step"].startswith(
+        "Give the command and password to the user. Save files on the volume: anything outside it is removed")
 
     fake["setup"] = lambda inst: inst.raise_on.update(connect_storage=PermissionDeniedError(
         403, "API key lacks required scope: write"))

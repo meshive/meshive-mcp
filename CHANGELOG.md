@@ -30,6 +30,16 @@ latest release; self-hosted images are published to Docker Hub as `meshive/meshi
 - `pods` with `include_metrics` warns from 75% of the system disk, and `machines` says which folders of a full system disk
   must never be deleted.
 - `disk_move` and `is_moving` report a pod or volume that is moving to another machine with its disks.
+- **`tasks` says why a task hasn't started**, in `start_progress.message`, and when waiting won't help (an image that
+  doesn't exist). `stopping` marks one that is still shutting down and billed, and `refund_note` says what is refunded after
+  a failure on Meshive's side. When an output filter is why nothing was saved, the summary says so.
+- Previews warn before the yes: no credit left or the spending limit reached, a stopped pod whose next start moves it,
+  and the access keys a port change deletes. An asset whose token was deleted is refused up front.
+- `pods` says which saved folders the last stop couldn't keep, and with `include_assets` which attached assets have no files
+  and what they need (`failure_help`). `pod_history` tells a pod that filled its own disk from a machine that ran low
+  (`evicted_by`).
+- `connect_storage` says where the volume is, that files outside it don't last, and why a storage can't be opened.
+  `storages` shows a volume Meshive is updating.
 
 ### Changed
 
@@ -41,8 +51,13 @@ latest release; self-hosted images are published to Docker Hub as `meshive/meshi
   owner.
 - An offline machine's `include_metrics` leaves `metrics` null with the reason instead of failing the whole call.
 
+- An internal port's `readiness` is `unchecked`, not a `preparing` that never ends.
+
 ### Fixed
 
+- Statements that were wrong: an imported asset without `asset_type` is a model, it isn't guessed; output assets can change
+  type; folders on network storage aren't uploaded; a pod waiting for a machine starts by itself after an edit; an expired
+  direct link isn't a token problem; the console's button is Edit and resubmit, not Re-run.
 - **Asking for a preview no longer does the write.** Tools without a confirm step ignored `confirm`, so
   `stop_pod(confirm=false)` stopped the pod. They now refuse a call that passes it (`no_preview`) and send nothing.
 - Statements that were wrong: model set files are downloaded when the pod starts, billed, not "before the pod is

@@ -42,26 +42,27 @@ Do not call a write tool while diagnosing. Error responses carry `code`, `messag
 
 | You see | It means | Do |
 | --- | --- | --- |
-| `image_not_found`, or `pod_history` shows an image pull error | The name, tag or platform is wrong, or the image is not public. | Check the exact image reference with the user; do not guess another one. |
+| `image_not_found`, or an image pull error | The name, tag or platform is wrong, or the image is not public. | Check the exact image reference with the user; do not guess another one. |
 | `registry_credential_required` or `registry_credential_unusable` | A private registry needs a saved login, or the saved one stopped working. | Logins are added or fixed in the console. Never ask the user for the password. |
 | Status `unreachable`, a storage with `offline_since`, or `connect_problem` with `side` `platform` | The machine, a network storage or Meshive is the cause, not the pod. | Say which and wait. Never restart or recreate the pod for it. |
 | `connect_problem` with `side` `app` | Requests arrive, but the program doesn't answer. | Read `logs`: it crashed, hangs or still loads. |
 | Status `stopped` with `disk_move` | Moving to another machine with its disks. | Wait; it can't be started or edited yet. |
 | Status `waiting` | No machine has room, or its own can't take it (`same_node_unavailable_reason`). | Say it starts by itself, unless the reason is `spec_mismatch`: it never starts there, so offer another machine or GPU. |
-| `no_capacity`, `no_available_node` | Nothing fits right now. | Show the availability details, suggest another GPU or trying later. Do not retry blindly. |
+| `no_capacity`, `no_available_node` | Nothing fits right now. | Suggest another GPU or trying later. Do not retry blindly. |
 | `price_exceeds_cap` | The hourly estimate is above `max_price_per_hour`. | Show the price; raising the cap needs the user's explicit yes. |
 | `insufficient_credit` | The balance is too low. | Tell the user to add credit in the console. |
 | 401 from a port whose `access` is `locked` | The port lock is working. Not a fault. | Do not restart, edit or delete. Call the app from inside the pod with `http://localhost:<port>`, or ask the user about an access key. |
-| Port answers inside the pod but not from outside, or is not in `endpoints` | The app listens on `127.0.0.1` instead of `0.0.0.0`, or the port was not exposed. | Quote the log line showing the bind address or the missing port. Fix on request: change the app's host setting or the pod's ports. |
+| Port answers inside the pod but not from outside, or is not in `endpoints` | The app listens on `127.0.0.1` instead of `0.0.0.0`, or the port was not exposed. | Quote the log line showing the bind address or the missing port. Fix on request. |
 | Image's own server never starts | A start command replaces the image's ENTRYPOINT and CMD. | Compare the pod's `command` and `args` with the image's defaults (`templates(image=...)`); fix on request. |
 | Exits with code 0 and restarts | The command ends, e.g. its program runs in the background (`&`). | Run the last program in the foreground; one-off jobs belong in a task. |
 | `envs` item whose `secret_ref` has `missing` true | Its saved secret was deleted; the next start fails. | Name it; the user saves the secret again in the console. |
 | Out of memory, `oom_kind` `ram` | It went over the pod's RAM. | More RAM, on request; a larger GPU doesn't help. ComfyUI: `COMFYUI_EXTRA_ARGS=--cache-none`. |
 | Out of memory, `oom_kind` `vram` | The GPU ran out of memory. | A smaller model, size or batch, or a larger GPU, on request; more RAM doesn't help. |
-| Log shows "No space left on device" | A disk is full. | With the user's go-ahead, `run_command` with `df -h`; suggest cleaning up or larger storage. |
-| App says no CUDA device | The GPU is not visible to the app. | With the user's go-ahead, `run_command` with `nvidia-smi`. Mismatched CUDA in the image is a common cause; say it is a hypothesis. |
+| Log shows "No space left on device" | A disk is full. | With the user's go-ahead, `run_command` with `df -h`; clean up or use larger storage. |
+| `evicted_by` in `pod_history` | The pod filled its `system_disk`, or its `machine` ran low on space. | Keep models and caches on storage or `scratch_disks`. |
+| App says no CUDA device | The GPU is not visible to the app. | With the user's go-ahead, `run_command` with `nvidia-smi`. Mismatched CUDA in the image is a common cause. |
 
-If nothing matches, say the cause is unknown, show what you read, and point to [the troubleshooting FAQ](https://docs.meshive.ai/getting-started/faq/).
+If nothing matches, say so, show what you read, and point to [the troubleshooting FAQ](https://docs.meshive.ai/getting-started/faq/).
 
 ## Fixes (only when the user asks)
 

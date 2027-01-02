@@ -325,11 +325,13 @@ def register(server: MCPServer) -> None:
             # web_url carries the password in the URL — don't leave one more copy in the conversation history.
             out.update(command=ssh.command, password=ssh.password,
                        expires_at=ssh.expires_at.isoformat() if ssh.expires_at else None, note=_SSH_NOTE)
-            out["next_step"] = ("Give the command and password to the user." +
+            out["next_step"] = ("Give the command and password to the user. " + getattr(conn, "files_note", "") +
                                 (f" The storage locks again by itself after {conn.auto_lock_minutes} minutes."
                                  if conn.encrypted and conn.auto_lock_minutes else ""))
         elif phase == "error":
-            out["next_step"] = ("Preparing the storage for SSH failed. Tell the user; they can try again later or check "
+            why = getattr(conn, "message", None)
+            out["next_step"] = (f"Nothing was opened. Tell the user why: {why} Don't retry before that is over." if why else
+                                "Preparing the storage for SSH failed. Tell the user; they can try again later or check "
                                 "the storage in the console. Don't retry on your own.")
         else:
             out["next_step"] = (f"The storage is still being prepared ({conn.phase}). Call connect_storage again with "

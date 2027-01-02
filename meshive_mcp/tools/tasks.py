@@ -103,8 +103,9 @@ def _see_error(o: dict[str, Any]) -> str:
     return " (see last_error)" if o.get("last_error") else ""
 
 
-def _summary(o: dict[str, Any]) -> str | None:
-    """One line on where saving the outputs stands, from the server's `outputs` — what the console shows."""
+def _summary(o: dict[str, Any], include: list[str] | None = None) -> str | None:
+    """One line on where saving the outputs stands, from the server's `outputs` — what the console shows. `include` is
+    the task's output filter."""
     phase = o.get("phase")
     asset = _asset(o)
     if phase == "running":
@@ -145,7 +146,9 @@ def _summary(o: dict[str, Any]) -> str | None:
             why = f" ({over:,} over the {_limit(o)}{rest})"
         else:
             why = " (they didn't upload)" if missing else ""
-        return f"{where}{counts}{why}."
+        kept = (" The files closest to /outputs were kept; to keep them all, put small files in one archive or narrow "
+                "`output_include`." if over else "")
+        return f"{where}{counts}{why}.{kept}"
     if phase == "not_saved":
         return f"The output files were not saved{_see_error(o)}." + _over_limit(o)
     if phase == "discarded":
@@ -157,7 +160,9 @@ def _summary(o: dict[str, Any]) -> str | None:
                     "are being added to Assets.")
         return "Saving the output files was discarded on request."
     if phase == "empty":
-        return "There were no output files to save."
+        return ("There were no output files to save." if not include else
+                f"No output files were saved: only files matching the output filter ({', '.join(include)}) are, and the task "
+                "left none in /outputs.")
     return None
 
 
@@ -172,7 +177,9 @@ def _outputs(task: Any) -> dict[str, Any] | None:
     # files_total counts the files over the limit too; bytes_total already counts only the files that are uploaded.
     o["files_to_upload"] = max(total - (_num(o["files_over_limit"]) or 0), 0) if total is not None else None
     o["saving"] = o["phase"] in _SAVING_PHASES
-    o["summary"] = _summary(o)
+    o["summary"] = _summary(o, getattr(task, "output_include", None))
+    if o["saving"] and getattr(task, "disk_billed_separately", None):
+        o["summary"] += " Compute is no longer billed, but the task's disks are until saving finishes."
     return o
 
 
@@ -202,6 +209,12 @@ def _task_dict(task: Any, *, detail: bool = False, include_code: bool = False) -
     out = to_dict(task)
     for name in _NEVER_SENT:
         out.pop(name, None)
+    if not out.get("stopping"):
+        out.pop("stopping", None)
+    if out.get("start_progress"):
+        out["start_progress"]["message"] = task.start_progress.message
+    if refund := getattr(task, "refund_note", None):
+        out["refund_note"] = refund
     if detail:
         out["script_bytes"] = _bytes(task.script)
         out["requirements_bytes"] = _bytes(task.requirements)
@@ -284,7 +297,9 @@ def register(server: MCPServer) -> None:
         """List serverless tasks (one-off GPU jobs) in a workspace, or show one by `task_id` (looks like "task_...").
         Filter with `status` (queued, scheduling, pulling, fetching, running, succeeded, failed, timed_out, stopped); the
         detail view includes cost and exit code. A task usually goes queued → scheduling → running → succeeded or failed;
-        pulling and fetching show only while an image or the input assets take a while to download.
+        pulling and fetching show only while an image or the input assets take a while to download. Before the code
+        starts, `start_progress.message` says what the task waits for, and when waiting doesn't help. `stopping` true: it is
+        shutting down, and compute is billed until it has. `cost_so_far` and `total_cost` are compute only.
         `outputs` says where saving the task's /outputs files stands, as the console shows it; tell the user its
         `summary`. Its `phase` is running until the task ends; preparing, uploading, retrying or registering while the
         files are being saved (progress is `files_so_far` of `files_to_upload`); then saved (in Assets as

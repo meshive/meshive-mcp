@@ -280,7 +280,8 @@ async def test_create_pod_points_at_the_pod_by_its_pod_name(mcp_client, fake, wi
     assert body["pod_name"] == "8a3aa7dcf8572d13-0"
     assert body["next_step"] == ("Pod 'c2-notfound' (pod_name 8a3aa7dcf8572d13-0) is being created (transaction "
                                  "14765). Poll pods with pod=8a3aa7dcf8572d13-0: it shows creating until it runs, and "
-                                 "why if the create fails.")
+                                 "why if the create fails. For the first few seconds it can't be stopped or deleted "
+                                 "yet.")
 
 
 async def test_create_pod_keeps_the_port_note_after_the_pod_name(mcp_client, fake, with_key):

@@ -19,6 +19,13 @@ def _host_text(volumes: list[Any]) -> bool:
     return any(w.reason or w.description for v in volumes for w in v.upcoming_maintenance)
 
 
+def _volume(storage: Any) -> dict[str, Any]:
+    out = to_dict(storage)
+    if warning := getattr(storage, "access_warning", None):
+        out["access_warning"] = warning
+    return out
+
+
 def register(server: MCPServer) -> None:
     @meshive_tool(server, "storages", title="List Storage", annotations=READ_ONLY, arg_docs={
         "storage": "pv_name or display name, to show one volume.",
@@ -36,7 +43,9 @@ def register(server: MCPServer) -> None:
         volume's files (running, creating, error, unavailable, missing). `missing` means there is no access pod right
         now, not that the volume is broken (`status` is the volume's own state): connect_storage starts one, for plain
         and encrypted volumes alike, and pods don't need it to mount the volume. `downloader_restarts` are the access
-        pod's recent restarts (OOMKilled: out of memory; Evicted: ran out of temporary space). `is_moving` true: the
+        pod's recent restarts (OOMKilled: out of its 2 GiB of memory; Evicted: over 1 GiB outside the volume); files on the
+        volume stay, anything outside it is gone. `is_platform_update` true: Meshive is updating the volume's machine, for up
+        to about 3 hours; it isn't billed meanwhile, and can't be opened or resized. `is_moving` true: the
         volume is moving to another machine with its pod, and can't be connected to, edited, deleted or attached until
         that ends. Operations still running
         on a volume are in the transactions tool.
@@ -48,7 +57,7 @@ def register(server: MCPServer) -> None:
                     return ws
                 storage = await resolve_storage(client, ws, storage)
                 volume = await call(client.get_storage, storage, ws)
-                out: dict[str, Any] = {"storage": to_dict(volume)}
+                out: dict[str, Any] = {"storage": _volume(volume)}
                 if _host_text([volume]):
                     out["note"] = HOST_TEXT_NOTE
                 return out
@@ -57,7 +66,7 @@ def register(server: MCPServer) -> None:
                 return targets
             items = []
             for ws in targets:
-                items.extend((in_workspace(s, ws, targets), s) for s in await call(client.list_storages, ws))
+                items.extend((in_workspace(_volume(s), ws, targets), s) for s in await call(client.list_storages, ws))
         page = paginate([item for item, _ in items], limit, cursor)
         page["workspace"] = ALL if len(targets) > 1 else targets[0]
         if _host_text([s for _, s in items]):

@@ -407,7 +407,7 @@ def register(server: MCPServer) -> None:
 
     @meshive_tool(server, "import_asset", title="Import Asset", annotations=CREATE, conditional_confirm=True, arg_docs={
         "name": "Display name of the asset; omit for one taken from the source.",
-        "asset_type": "Dataset, model, adapter, checkpoint, config or file; guessed when omitted.",
+        "asset_type": "Dataset, model, adapter, checkpoint, config or file; model when omitted, whatever the files are.",
         "revision": "Hugging Face branch, tag or commit to pin.",
         "hf_token_id": "Saved Hugging Face token id from source_credentials, for a private or gated repo.",
         "civitai_key_id": "Saved CivitAI key id from source_credentials.",
@@ -555,7 +555,7 @@ def register(server: MCPServer) -> None:
                            asset_type: Literal["dataset", "model", "adapter", "checkpoint", "config", "file"] | None = None,
                            operation_id: str | None = None) -> dict[str, Any]:
         """Rename an Asset Hub asset (`name`) or change its type (`asset_type`: dataset, model, adapter, checkpoint, config or file), like the console's asset drawer. `asset` is the "asset_..." id from the assets tool; pass only what changes.
-        Output assets keep their type, and no asset can be made an output. Names are unique among a workspace's assets.
+        Output assets can change type too, for example to adapter for a LoRA. Names are unique among a workspace's assets.
         Renaming an asset that collects a pod's watched folder makes the pod's later uploads go to a new asset named after the folder. Renaming an asset the catalog added makes it show in the assets list. Needs the workspace's admin or billing role."""
         if name is None and asset_type is None:
             raise invalid_argument("Pass `name`, `asset_type` or both.")

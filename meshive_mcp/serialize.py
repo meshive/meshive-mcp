@@ -44,7 +44,9 @@ _DROP_BY_CLASS: dict[str, set[str]] = {"Credit": {"paid_balance", "bonus_balance
                                        # from other members, so only the pods tool shows it, for one pod.
                                        "Pod": {"recent_exits", "last_exit", "restart_count", "creation_failure",
                                                "creation_failure_reason", "transaction_id", "image", "command", "args",
-                                               "envs"},
+                                               "envs",
+                                               # Said in the pods tool's `status_notes`, with why.
+                                               "unkept_folders"},
                                        # A task's script and requirements were written by workspace members and can
                                        # hold secrets: only the tasks tool with include_code shows them.
                                        "Task": {"script", "requirements"},
@@ -73,11 +75,14 @@ _SPARSE_FIELDS: dict[str, set[str]] = {
     "Pod": {"auto_stop", "gpu_vram_gb", "min_cuda", "machine_offline", "uploader", "disk_move",
             "original_node_removed_at"},
     "PodEndpoint": {"connect_problem"}, "PodStorage": {"offline_since"}, "PodEnv": {"secret_ref"},
-    "PodExit": {"log_state"}, "PreviousRun": {"log_state"}, "Storage": {"is_moving"},
-    "WatchedFolder": {"status", "failed", "problems", "last_scan_at", "outside_storage", "kept_on_stop"},
+    "PodExit": {"log_state"}, "PreviousRun": {"log_state"}, "Storage": {"is_moving", "is_platform_update"},
+    "WatchedFolder": {"status", "failed", "problems", "last_scan_at", "outside_storage", "kept_on_stop", "keep_error",
+                      "kept_at"},
+    "PodAlert": {"evicted_by"}, "PodHistoryEvent": {"evicted_by"}, "Task": {"start_progress", "billing_settled_at"},
+    "TaskStart": {"problem", "start_by"}, "StorageConnection": {"code", "message", "mount_path"},
     "WatchedFolders": {"paused", "last_error"}, "Credit": {"depleted_at", "deletion_scheduled_at"},
     "DiskMove": {"hold_price_per_hour", "failure_code", "failure_message"}, "DiskHealthIssue": {"top_paths"},
-    "TaskEstimate": {"runtime_cost", "disk_price_per_hour"}, "WorkspaceBilling": {"disk_moves"}}
+    "TaskEstimate": {"runtime_cost", "disk_price_per_hour", "disk_limit_gb"}, "WorkspaceBilling": {"disk_moves"}}
 # Prices per million tokens (the shared catalog): 4 decimals, see money.per_million.
 _PER_MILLION_FIELDS_BY_CLASS: dict[str, set[str]] = {
     "SharedModel": {"price_per_1m_input_tokens", "price_per_1m_output_tokens"}}

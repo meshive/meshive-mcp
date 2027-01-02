@@ -94,10 +94,10 @@ def _failed_row(assets: Any, connection_id: int) -> Any:
         raise invalid_argument(f"connection_id {connection_id} is {row.status}, not failed; `retry` re-adds only a "
                                "failed row.")
     if row.failure_cause in ("auth", "gone"):
-        why = ("the token its source needs was revoked" if row.failure_cause == "auth" else
-               "its source no longer exists")
-        raise invalid_argument(f"'{row.name}' failed because {why}, so adding it again fails the same way. Tell the "
-                               "user what has to be fixed first.")
+        why = (getattr(row, "failure_help", None)        # meshive < 1.20 has no sentence for it
+               or ("Its source refused the download." if row.failure_cause == "auth" else "Its source no longer exists."))
+        raise invalid_argument(f"Adding '{row.name}' again fails the same way. {why} Tell the user what has to be fixed "
+                               "first.")
     return row
 
 

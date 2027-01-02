@@ -308,7 +308,7 @@ async def test_task_hidden_secret_value_is_refused(mcp_client, fake, with_key):
     result = await mcp_client.call_tool("submit_task", {**_TASK, "script": "pass", "env": {"TOKEN": "***"},
                                                         "confirm": True, "operation_id": OP})
     body = _payload(result)
-    assert body["code"] == "masked_secret_value" and "TOKEN" in body["message"] and "Re-run" in body["next_step"]
+    assert body["code"] == "masked_secret_value" and "TOKEN" in body["message"] and "Edit and resubmit" in body["next_step"]
     assert "last" not in fake
 
 

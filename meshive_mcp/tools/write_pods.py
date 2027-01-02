@@ -262,8 +262,8 @@ _RemoveInputAssets = Annotated[list[int] | None, Field(description=(
 _WatchedFolders = Annotated[list[Any] | None, Field(description=(
     'Uploads new files in these folders as assets: ["/workspace/results" or {"path": p, "include": ["*.png"], '
     '"include_existing": false, "enabled": true}] (the template\'s own output folders are watched already). It works '
-    "on templates without an output folder too (for example NIM or vLLM), as long as the pod has storage the folders "
-    "sit in (`volumes` or `local_volumes`)."))]
+    "on templates without an output folder too (for example NIM or vLLM), as long as the pod has a disk of its own or "
+    "`local_volumes` to hold them. Files in a folder on network storage (`volumes`) stay there and aren't uploaded."))]
 _WatchedTemplateFolders = Annotated[dict[str, dict[str, Any]] | None, Field(description=(
     'Changes the template\'s output folders from the start, like the console\'s create screen: {"/outputs": '
     '{"enabled": false}} turns one off, {"/outputs": {"include": ["*.png"]}} uploads only matching files, and '
@@ -542,7 +542,8 @@ def _locks(answer: Any, args: dict[str, Any]) -> _ports.Locks:
 # Warning codes in the order a preview lists them, most severe first. The server sends all but the move_* ones, which
 # only this server knows to add (the estimate can't tell whether the pod will move).
 _MOVE_CODES = ("move_deletes_scratch_disk", "move_deletes_folders")
-_WARNING_ORDER = ("deletes_scratch_disk", *_MOVE_CODES, "mount_without_storage", "spot_scratch_erased", "hides_files")
+_WARNING_ORDER = ("insufficient_credit", "spending_limit_reached", "deletes_scratch_disk", *_MOVE_CODES, "moves_on_next_start",
+                  "access_keys_removed", "mount_without_storage", "spot_scratch_erased", "hides_files")
 _MAX_WARNINGS = 5
 # An edit of a pod with one of these statuses is only saved: the pod doesn't move.
 _STAYING_STATUSES = ("stopped", "waiting")
@@ -820,7 +821,8 @@ def register(server: MCPServer) -> None:
         if created.pod_name:
             # The server answers pods(pod=<pod_name>) from the first second: creating, then running or why it failed.
             out["next_step"] = (f"Pod '{name}' (pod_name {created.pod_name}) is being created{in_tx}. Poll pods with "
-                                f"pod={created.pod_name}: it shows creating until it runs, and why if the create fails.")
+                                f"pod={created.pod_name}: it shows creating until it runs, and why if the create fails. "
+                                "For the first few seconds it can't be stopped or deleted yet.")
         else:
             out["next_step"] = (f"Pod '{name}' is being created{in_tx}. It usually runs within a minute. Poll the pods "
                                 "tool (find it by name) for status and the exact billed price; use logs for its output.")
@@ -858,7 +860,7 @@ def register(server: MCPServer) -> None:
         "pod": POD_ARG,
     })
     async def stop_pod(ctx: Context[Any, Any], pod: str, workspace: str | None = None, operation_id: str | None = None) -> dict[str, Any]:
-        """Stop a running pod (scale to zero). Pod billing stops; its storage and its own disks keep being billed.
+        """Stop a running pod (scale to zero), or cancel the start of a `waiting` one, which then stays stopped. Pod billing stops; its storage and its own disks keep being billed.
         It runs at once, without a confirm step, and erases every file outside the pod's attached storage, `scratch_disks` and `folder_disks` (pods tool): installed packages, /root and so on. Saved folders in watched_folders `cleared_on_stop` are emptied too. Tell the user what goes before you call it, unless they already know.
         While it is stopped its machine can fill up; starting it on another one deletes the files on its own disks, so offer to copy what matters to network storage or Assets first.
         The change is asynchronous — poll pods for `stopped`. Use delete_pod to remove the pod entirely."""
@@ -935,7 +937,7 @@ def register(server: MCPServer) -> None:
     async def start_pod(ctx: Context[Any, Any], pod: str, workspace: str | None = None,
                         placement: str | None = None, confirm: bool = False, allow_data_loss: bool = False,
                         operation_id: str | None = None) -> dict[str, Any]:
-        """Start a stopped pod; hourly billing resumes at today's rate for its hardware (the price table changes weekly,
+        """Start a stopped pod, or change what a `waiting` one waits for; hourly billing resumes at today's rate for its hardware (the price table changes weekly,
         so it can differ from the rate it had when it last ran). With confirm=false (default) it only returns the pod's
         current state and last hourly price and changes nothing; call again with confirm=true after the user agreed to
         pay again.
@@ -1206,6 +1208,9 @@ def register(server: MCPServer) -> None:
                     question + _said(warnings) + consent, changes, pod_name=pod)
             result = await _edit(client.update_pod, pod, ws, changes, allow_node_migration=allow_node_migration,
                                  allow_data_loss=allow_data_loss if allow_node_migration else False)
+            # Only saved: whether the pod is stopped or already waiting to start decides what comes next.
+            saved_only = result.estimate is not None and not result.estimate.restarts and not result.renamed_only
+            waiting = saved_only and await _pod_status(client, pod, ws) == "waiting"
         out = to_dict(result)
         locks = _locks(result, changes)
         out.update(_ports.summary(locks))
@@ -1224,6 +1229,8 @@ def register(server: MCPServer) -> None:
         elif restarts is None:
             step += (" A running pod restarts with the new settings and a stopped one uses them at its next start; "
                      "poll the pods tool for its status.")
+        elif waiting:
+            step += " The pod is still waiting for a machine and starts by itself with the new settings: don't call start_pod."
         else:
             step += " The pod uses the new settings at its next start (start_pod)."
         if tx is not None:

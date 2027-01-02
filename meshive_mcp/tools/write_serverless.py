@@ -203,7 +203,7 @@ def _check_task_args(script: str | None, project: dict[str, Any] | None, templat
     for key, value in (env or {}).items():
         if value == _MASKED_VALUE:
             raise tool_error("masked_secret_value", f"The value of {key} was hidden by the API and can't be reused.",
-                             "Ask the user to re-run it from the console, where Re-run keeps secret values, or "
+                             "Ask the user to resubmit it in the console, where Edit and resubmit keeps secret values, or "
                              "submit without that variable.", variable=key)
     _check_input_assets(input_assets)
     _check_bucket_arg(output_bucket)
@@ -577,7 +577,8 @@ def register(server: MCPServer) -> None:
         "registry_login_id": "Saved registry login for a private `image`.",
     }
     _TASK_DOC = """`script` is Python source (max 256 KiB) run inside `image` (or a `template_id`). Save results in /outputs, where a plain
-file name like model.pt lands: files saved elsewhere, like /tmp, are deleted. Pass exactly one of `script` or `project` ({"asset": an uploaded folder asset, "entrypoint":
+file name like model.pt lands: files saved elsewhere, like /tmp, are deleted. Put big files in /outputs or /tmp: everything
+else, installed packages included, is on the system disk (estimate `disk_limit_gb`), and a task that fills it fails. Pass exactly one of `script` or `project` ({"asset": an uploaded folder asset, "entrypoint":
 "train.py", "requirements_path": "requirements.txt"}; `requirements` then adds extra packages). To run code from GitHub,
 give `project` a "repo" instead of "asset": a link to a repo, a branch (https://github.com/owner/name/tree/main) or a
 commit; the task runs the commit it points to at submit. A private repo needs a token that can read it: the user saves
@@ -690,13 +691,13 @@ To re-run a task, copy its settings from tasks(task=...); a secret env value can
         "task": TASK_ARG,
     })
     async def stop_task(ctx: Context[Any, Any], task: str, operation_id: str | None = None) -> dict[str, Any]:
-        """Stop a queued or running task. Billing stops. It runs at once, without a confirm step, and the task can't be
+        """Stop a queued or running task. Compute billing ends once it has exited. It runs at once, without a confirm step, and the task can't be
         resumed: only what it has already written to /outputs is kept, and new files in a `project`'s own folder can be
         lost. Tell the user that before you call it, unless they already know."""
         async with meshive_client(ctx) as client:
             result = await call(client.stop_task, task)
         out = to_dict(result)
-        out["next_step"] = "Accepted. Poll the tasks tool until status is `stopped`."
+        out["next_step"] = "Accepted. Poll the tasks tool until status is `stopped`; compute is billed until then."
         return out
 
     @meshive_tool(server, "delete_tasks", title="Delete Finished Tasks", annotations=DESTRUCTIVE)
